@@ -1,5 +1,7 @@
 # Сборка Amber07
 
+Контрольные файлы выпуска: [полный конфиг ядра](reference/amber07.config) и [список пакетов MIC с версиями](reference/amber07.packages). Для сравнения после сборки: `diff -u reference/amber07.config kernel-amber07/.config` и `diff -u reference/amber07.packages android/*-amber07/*.packages`.
+
 Хост — Linux x86_64, файловая система с учётом регистра, без пробелов в пути. Нужны Docker, sudo, Git и Git LFS, `repo`, Python ≥3.11, GNU tar, bsdtar, cpio, gzip, kmod, OpenSSL, binutils, `mkbootimg` и `unpack_bootimg` с поддержкой `--format=mkbootimg`. Оставь несколько сотен ГиБ. Все команды, кроме `cd`, выполняются из корня клона. Для Android и Platform SDK использованы отдельные окружения.
 
 ## 1. Исходники
