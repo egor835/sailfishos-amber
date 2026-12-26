@@ -4,7 +4,7 @@
 
 [Скачать Amber07](https://github.com/egor835/sailfishos-amber/releases/tag/amber07) · [Сборка и патчи](BUILD.md) · [Waydroid](WAYDROID.md)
 
-**Предварительный выпуск.** На реальном телефоне работала Amber06 с исправлениями датчиков и Waydroid. Загрузка Amber07 и прошивка через TWRP на устройстве ещё не подтверждены.
+**Предварительный выпуск.** На реальном телефоне подтверждены чистая установка Amber07 через TWRP и работа Waydroid. Обновление и откат проверены на виртуальных разделах.
 
 | ZIP | Когда выбирать | Что меняет |
 |---|---|---|
@@ -37,6 +37,18 @@ adb push SailfishOS-5.2.0.23-Amber-07-TWRP-rollback.zip /data/media/0/
 1. При переходе с Android после резервирования выбери **Wipe → Format Data → yes**. Это удаляет все пользовательские данные, включая внутреннюю память. Перезагрузи recovery временно, проверь ext4 и смонтируй Data. Если Data уже чистая и незашифрованная ext4, форматировать повторно не требуется.
 2. Оставь 9 ГиБ свободными **после** копирования. `adb push SailfishOS-5.2.0.23-Amber-07-TWRP-install.zip /data/media/0/`
 3. Выбери **Install → install → Swipe**. Распаковка и чтение разделов для SHA-256 занимают время. После сообщения об успехе — **Reboot → System**. Установщик не удаляет существующий корень `/data/.stowaways/sailfishos`. При прерывании на финальной записи boot тот же ZIP можно запустить повторно.
+
+### Angelfish и экранная клавиатура
+
+С подключённым [Chum Testing для 5.2 aarch64](https://repo.sailfishos.org/obs/sailfishos:/chum:/testing/5.2_aarch64/) выполни от root (`devel-su`):
+
+```sh
+zypper in angelfish qt6-qtwayland kf6-qqc2-breeze-style qt6-sfos-maliit-platforminputcontext
+```
+
+Для запуска нужен `qt-runner`. Если его нет в Chum 5.2, [отдельный RPM из Chum 5.1](https://repo.sailfishos.org/obs/sailfishos:/chum/5.1_aarch64/aarch64/qt-runner-0.4.6-1.9.2.bso.aarch64.rpm) на 5.2 пока не проверен.
+
+Закрой браузер. В **Qt Runner → Angelfish** задай **Override DPI → 320**, включи **Override keyboard handling** и **Reduce window when keyboard is shown**. Перезапусти Angelfish — окно будет уменьшаться при появлении клавиатуры.
 
 ### Состояние порта
 
