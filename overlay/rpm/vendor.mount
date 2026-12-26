@@ -1,0 +1,13 @@
+[Unit]
+Description=Amber vendor partition (slot A)
+Before=local-fs.target systemd-modules-load.service
+
+[Mount]
+What=/dev/mmcblk0p16
+Where=/vendor
+Type=ext4
+Options=ro
+TimeoutSec=10
+
+[Install]
+WantedBy=local-fs.target

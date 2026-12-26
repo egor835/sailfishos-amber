@@ -1,0 +1,75 @@
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index 4a3b32f..d3c4603 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -887,10 +887,11 @@ status_t ACodec::allocateBuffersOnPort(OMX_U32 portIndex) {
+             // Always allocate VideoNativeMetadata if using ANWBuffer.
+             // OMX might use gralloc source internally, but we don't share
+             // metadata buffer with OMX, OMX has its own headers.
++            // hybris: allocate buffer that can fit 64-bit native handle if compiled in 64-bit mode
+             if (mode == IOMX::kPortModeDynamicANWBuffer) {
+-                bufSize = sizeof(VideoNativeMetadata);
++                bufSize = sizeof(VideoNativeMetadata_ptrSized);
+             } else if (mode == IOMX::kPortModeDynamicNativeHandle) {
+-                bufSize = sizeof(VideoNativeHandleMetadata);
++                bufSize = sizeof(VideoNativeHandleMetadata_ptrSized);
+             }
+ 
+             size_t conversionBufferSize = 0;
+@@ -6298,6 +6299,28 @@ void ACodec::BaseState::onInputBufferFilled(const sp<AMessage> &msg) {
+                             bufferID, graphicBuffer, flags, timeUs, info->mFenceFd);
+                     }
+                     break;
++#else
++                // hybris: convert data from 64-bit camera process to 32-bit OMX if needed
++                case IOMX::kPortModeDynamicNativeHandle:
++                    if (info->mCodecData->size() >= sizeof(VideoNativeHandleMetadata_ptrSized)
++                            && sizeof(VideoNativeHandleMetadata) != sizeof(VideoNativeHandleMetadata_ptrSized)) {
++                        VideoNativeHandleMetadata_ptrSized *vnhmd =
++                            (VideoNativeHandleMetadata_ptrSized*)info->mCodecData->base();
++                        sp<NativeHandle> handle = NativeHandle::create(
++                                (native_handle *)vnhmd->pHandle, false /* ownsHandle */);
++                        err2 = mCodec->mOMXNode->emptyBuffer(
++                            bufferID, handle, flags, timeUs, info->mFenceFd);
++                    }
++                    break;
++                case IOMX::kPortModeDynamicANWBuffer:
++                    if (info->mCodecData->size() >= sizeof(VideoNativeMetadata_ptrSized)
++                            && sizeof(VideoNativeMetadata) != sizeof(VideoNativeMetadata_ptrSized)) {
++                        VideoNativeMetadata_ptrSized *vnmd = (VideoNativeMetadata_ptrSized*)info->mCodecData->base();
++                        sp<GraphicBuffer> graphicBuffer = GraphicBuffer::from(vnmd->pBuffer);
++                        err2 = mCodec->mOMXNode->emptyBuffer(
++                            bufferID, graphicBuffer, flags, timeUs, info->mFenceFd);
++                    }
++                    break;
+ #endif
+                 default:
+                     ALOGW("Can't marshall %s data in %zu sized buffers in %zu-bit mode",
+diff --git a/services/camera/libcameraservice/CameraService.cpp b/services/camera/libcameraservice/CameraService.cpp
+index c08810f..2e8c715 100644
+--- a/services/camera/libcameraservice/CameraService.cpp
++++ b/services/camera/libcameraservice/CameraService.cpp
+@@ -2701,9 +2701,15 @@ void CameraService::increaseSoundRef() {
+     mSoundRef++;
+ }
+ 
++#if defined(__clang__)
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wunused-parameter"
++#endif
+ void CameraService::loadSoundLocked(sound_kind kind) {
+     ATRACE_CALL();
+ 
++#pragma clang diagnostic pop
++#ifdef DISABLED_FOR_HYBRIS_SUPPORT
+     LOG1("CameraService::loadSoundLocked ref=%d", mSoundRef);
+     if (SOUND_SHUTTER == kind && mSoundPlayer[SOUND_SHUTTER] == NULL) {
+         mSoundPlayer[SOUND_SHUTTER] = newMediaPlayer("/product/media/audio/ui/camera_click.ogg");
+@@ -2722,6 +2728,7 @@ void CameraService::loadSoundLocked(sound_kind kind) {
+             mSoundPlayer[SOUND_RECORDING_STOP] = newMediaPlayer("/system/media/audio/ui/VideoStop.ogg");
+         }
+     }
++#endif
+ }
+ 
+ void CameraService::decreaseSoundRef() {

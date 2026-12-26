@@ -1,0 +1,170 @@
+diff --git a/cmds/servicemanager/servicemanager.rc b/cmds/servicemanager/servicemanager.rc
+index 152ac28..1f447f9 100644
+--- a/cmds/servicemanager/servicemanager.rc
++++ b/cmds/servicemanager/servicemanager.rc
+@@ -4,15 +4,31 @@ service servicemanager /system/bin/servicemanager
+     group system readproc
+     critical
+     onrestart restart healthd
+-    onrestart restart zygote
+-    onrestart restart audioserver
+-    onrestart restart media
+-    onrestart restart surfaceflinger
+-    onrestart restart inputflinger
+-    onrestart restart drm
+-    onrestart restart cameraserver
+-    onrestart restart keystore
+-    onrestart restart gatekeeperd
+-    onrestart restart thermalservice
++    #onrestart restart zygote
++    #onrestart restart audioserver
++    #onrestart restart media
++    #onrestart restart surfaceflinger
++    #onrestart restart inputflinger
++    #onrestart restart drm
++    #onrestart restart cameraserver
++    #onrestart restart keystore
++    #onrestart restart gatekeeperd
++    #onrestart restart thermalservice
+     writepid /dev/cpuset/system-background/tasks
+     shutdown critical
++
++service minimedia /usr/libexec/droid-hybris/system/bin/minimediaservice
++    class main
++    user media
++    group audio camera
++    ioprio rt 4
++
++service minisf /usr/libexec/droid-hybris/system/bin/minisfservice
++    class main
++    user system
++    group graphics
++
++service miniaf /usr/libexec/droid-hybris/system/bin/miniafservice
++    class main
++    user system
++    group audio
+diff --git a/headers/media_plugin/media/hardware/HardwareAPI.h b/headers/media_plugin/media/hardware/HardwareAPI.h
+index ae0220a..05e9559 100644
+--- a/headers/media_plugin/media/hardware/HardwareAPI.h
++++ b/headers/media_plugin/media/hardware/HardwareAPI.h
+@@ -150,6 +150,12 @@ struct VideoNativeMetadata {
+     int nFenceFd;                           // -1 if unused
+ };
+ 
++struct VideoNativeMetadata_ptrSized {
++    MetadataBufferType eType;               // must be kMetadataBufferTypeANWBuffer
++    struct ANativeWindowBuffer* pBuffer;
++    int nFenceFd;                           // -1 if unused
++};
++
+ // Meta data buffer layout for passing a native_handle to codec
+ struct VideoNativeHandleMetadata {
+     MetadataBufferType eType;               // must be kMetadataBufferTypeNativeHandleSource
+@@ -161,6 +167,14 @@ struct VideoNativeHandleMetadata {
+ #endif
+ };
+ 
++// Meta data buffer layout for passing a native_handle to codec
++// mer-hybris: 64-bit version used in conversion code for 32-bit OMX
++struct VideoNativeHandleMetadata_ptrSized {
++    MetadataBufferType eType;               // must be kMetadataBufferTypeNativeHandleSource
++
++    native_handle_t *pHandle;
++};
++
+ // A pointer to this struct is passed to OMX_SetParameter() when the extension
+ // index "OMX.google.android.index.prepareForAdaptivePlayback" is given.
+ //
+diff --git a/opengl/libs/EGL/Loader.cpp b/opengl/libs/EGL/Loader.cpp
+index 0576a05..5ccd60e 100644
+--- a/opengl/libs/EGL/Loader.cpp
++++ b/opengl/libs/EGL/Loader.cpp
+@@ -134,9 +134,9 @@ static void* load_wrapper(const char* path) {
+ 
+ #ifndef EGL_WRAPPER_DIR
+ #if defined(__LP64__)
+-#define EGL_WRAPPER_DIR "/system/lib64"
++#define EGL_WRAPPER_DIR ""
+ #else
+-#define EGL_WRAPPER_DIR "/system/lib"
++#define EGL_WRAPPER_DIR ""
+ #endif
+ #endif
+ 
+@@ -284,13 +284,13 @@ void* Loader::open(egl_connection_t* cnx)
+                         HAL_SUBNAME_KEY_PROPERTIES[0], HAL_SUBNAME_KEY_PROPERTIES[1]);
+ 
+     if (!cnx->libEgl) {
+-        cnx->libEgl = load_wrapper(EGL_WRAPPER_DIR "/libEGL.so");
++        cnx->libEgl = load_wrapper(EGL_WRAPPER_DIR "libEGL.so");
+     }
+     if (!cnx->libGles1) {
+-        cnx->libGles1 = load_wrapper(EGL_WRAPPER_DIR "/libGLESv1_CM.so");
++        cnx->libGles1 = load_wrapper(EGL_WRAPPER_DIR "libGLESv1_CM.so");
+     }
+     if (!cnx->libGles2) {
+-        cnx->libGles2 = load_wrapper(EGL_WRAPPER_DIR "/libGLESv2.so");
++        cnx->libGles2 = load_wrapper(EGL_WRAPPER_DIR "libGLESv2.so");
+     }
+ 
+     if (!cnx->libEgl || !cnx->libGles2 || !cnx->libGles1) {
+diff --git a/opengl/libs/EGL/egl.cpp b/opengl/libs/EGL/egl.cpp
+index 43f7a07..d73610f 100644
+--- a/opengl/libs/EGL/egl.cpp
++++ b/opengl/libs/EGL/egl.cpp
+@@ -234,7 +234,7 @@ void gl_noop() {
+ // ----------------------------------------------------------------------------
+ 
+ void setGlThreadSpecific(gl_hooks_t const *value) {
+-    gl_hooks_t const * volatile * tls_hooks = get_tls_hooks();
++    gl_hooks_t const * volatile * tls_hooks = const_cast<gl_hooks_t const **>(reinterpret_cast<gl_hooks_t**>(__get_tls_hooks()));
+     tls_hooks[TLS_SLOT_OPENGL_API] = value;
+ }
+ 
+diff --git a/opengl/libs/EGL/egl_platform_entries.cpp b/opengl/libs/EGL/egl_platform_entries.cpp
+index b68a7cd..82e32a0 100644
+--- a/opengl/libs/EGL/egl_platform_entries.cpp
++++ b/opengl/libs/EGL/egl_platform_entries.cpp
+@@ -137,7 +137,7 @@ char const * const gExtensionString  =
+ char const * const gClientExtensionString =
+         "EGL_EXT_client_extensions "
+         "EGL_KHR_platform_android "
+-        "EGL_ANGLE_platform_angle "
++//        "EGL_ANGLE_platform_angle "
+         "EGL_ANDROID_GLES_layers";
+ // clang-format on
+ 
+diff --git a/opengl/libs/hooks.h b/opengl/libs/hooks.h
+index 86fec21..1279253 100644
+--- a/opengl/libs/hooks.h
++++ b/opengl/libs/hooks.h
+@@ -34,7 +34,7 @@
+ #include <GLES3/gl32.h>
+ 
+ // set to 1 for debugging
+-#define USE_SLOW_BINDING    0
++#define USE_SLOW_BINDING    1
+ 
+ #undef NELEM
+ #define NELEM(x)            (sizeof(x)/sizeof(*(x)))
+@@ -80,16 +80,11 @@ struct gl_hooks_t {
+ 
+ EGLAPI void setGlThreadSpecific(gl_hooks_t const *value);
+ 
+-// We have a dedicated TLS slot in bionic
+-inline gl_hooks_t const * volatile * get_tls_hooks() {
+-    volatile void *tls_base = __get_tls();
+-    gl_hooks_t const * volatile * tls_hooks =
+-            reinterpret_cast<gl_hooks_t const * volatile *>(tls_base);
+-    return tls_hooks;
+-}
++// hybris modified bionic libc provides this
++extern "C" void **__get_tls_hooks();
+ 
+ inline EGLAPI gl_hooks_t const* getGlThreadSpecific() {
+-    gl_hooks_t const * volatile * tls_hooks = get_tls_hooks();
++    gl_hooks_t const ** tls_hooks = const_cast<gl_hooks_t const**>(reinterpret_cast<gl_hooks_t**>(__get_tls_hooks()));
+     gl_hooks_t const* hooks = tls_hooks[TLS_SLOT_OPENGL_API];
+     return hooks;
+ }

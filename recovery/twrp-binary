@@ -1,0 +1,18 @@
+#!/sbin/sh
+set -eu
+export PATH=/sbin:/system/bin:/vendor/bin
+out=/proc/self/fd/$2
+fail() { echo "ui_print Amber: $*" > "$out"; exit 1; }
+echo "ui_print Sailfish OS 5.2.0.23 / Amber 07 / @MODE@" > "$out"
+case "$(getprop ro.product.device)" in
+    Amber|amber) ;;
+    *) fail "Wrong device" ;;
+esac
+[ "$(getprop ro.boot.slot_suffix)" = _a ] || fail "Reboot TWRP in slot A"
+work=$(mktemp -d /tmp/amber.XXXXXX) || fail "No temporary storage"
+trap 'rm -f "$work/busybox" "$work/install.sh" "$work/hashes"; rmdir "$work/data" "$work" 2>/dev/null || :' EXIT
+for f in busybox install.sh hashes; do
+    unzip -p "$3" "$f" > "$work/$f" || fail "Cannot unpack $f"
+done
+chmod 755 "$work/busybox"
+"$work/busybox" sh "$work/install.sh" "$2" "$3" "$work" || fail "Failed. Stay in TWRP and check the log."

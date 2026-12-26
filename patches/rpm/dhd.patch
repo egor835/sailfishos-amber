@@ -1,0 +1,72 @@
+diff --git a/droid-hal-device.inc b/droid-hal-device.inc
+index 7717982..64ac1de 100644
+--- a/droid-hal-device.inc
++++ b/droid-hal-device.inc
+@@ -488,7 +488,11 @@ fi
+ ANDROID_ROOT=$(readlink -e %{android_root})
+ echo Building local tools
+ 
+-if [ $android_version_major -ge "8" ]; then
++aid_header=$ANDROID_ROOT/out/soong/.intermediates/bionic/libc/generated_android_ids/gen/generated_android_ids.h
++if [ "$android_version_major" = 11 ] && [ -s "$aid_header" ]; then
++    # Soong already ran aidarray with Android's Python 2 interpreter.
++    cp "$aid_header" generated_android_filesystem_config.h
++elif [ $android_version_major -ge "8" ]; then
+     $ANDROID_ROOT/build/make/tools/fs_config/fs_config_generator.py aidarray \
+         $ANDROID_ROOT/system/core/libcutils/include/private/android_filesystem_config.h \
+         > generated_android_filesystem_config.h
+@@ -688,9 +692,33 @@ mkdir -p $RPM_BUILD_ROOT%{_libexecdir}/droid-hybris/system/etc/init
+ cp -a %{android_root}/out/target/product/%{device}/system/etc/init/servicemanager.rc $RPM_BUILD_ROOT%{_libexecdir}/droid-hybris/system/etc/init/
+ echo "%{_libexecdir}/droid-hybris/system/etc/init/*.rc" > tmp/droid-hal.files
+ 
++if [ "%{device}" = Amber ]; then
++    # Stock Android 11 Binder managers expect SELinux status support.
++    # Expose only the Hybris stub, not the entire Hybris Bionic tree.
++    hybris_dir=%{_libexecdir}/droid-hybris
++    rc_dir=$RPM_BUILD_ROOT$hybris_dir/system/etc/init
++    install -Dm755 %{android_root}/out/target/product/%{device}/system/lib64/libselinux_stubs.so \
++        "$RPM_BUILD_ROOT$hybris_dir/amber-lib64/libselinux_stubs.so"
++    echo "$hybris_dir/amber-lib64/" >> tmp/droid-hal.files
++    cp %{android_root}/frameworks/native/cmds/servicemanager/vndservicemanager.rc "$rc_dir/amber-vnd.rc"
++    sed -i "/^service .*servicemanager /a\\    setenv LD_LIBRARY_PATH $hybris_dir/amber-lib64\n    setenv LD_PRELOAD libselinux_stubs.so" \
++        "$rc_dir/servicemanager.rc" "$rc_dir/amber-vnd.rc"
++fi
++
+ if [ $android_version_major -ge "11" ]; then
+ mkdir -p $RPM_BUILD_ROOT%{_libexecdir}/droid-hybris/system/etc/init/hw
+ cp -a %{android_root}/out/target/product/%{device}/system/etc/init/hw/init.rc $RPM_BUILD_ROOT%{_libexecdir}/droid-hybris/system/etc/init/hw/
++if [ "%{device}" = Amber ]; then
++    # DroidMedia needs the system linker namespace, including the ART ICU libs.
++    # Android regenerates ld.config.txt during perform_apex_config.
++    sed -i '/^    perform_apex_config$/a\    exec -- /bin/sed -i "1i dir.system = /usr/libexec/droid-hybris/system/bin/" /linkerconfig/ld.config.txt' "$rc_dir/hw/init.rc"
++    # 32-bit minimedia must use Hybris CameraService. The stock library
++    # waits indefinitely for AudioFlinger when playing the recording tone.
++    sed -i '/^    perform_apex_config$/a\    exec -- /bin/mount --bind /usr/libexec/droid-hybris/system/lib/libcameraservice.so /system/lib/libcameraservice.so' "$rc_dir/hw/init.rc"
++    # Nemo uses the texture size for layout. Qualcomm's UHD downscaler
++    # puts a 1934x1088 crop in a 2176x1088 texture, stretching 16:9 to 2:1.
++    sed -i '/^    perform_apex_config$/a\    setprop vendor.vidc.dec.enable.downscalar 0' "$rc_dir/hw/init.rc"
++fi
+ cp -a %{android_root}/out/target/product/%{device}/system/etc/init/hw/init.zygote*.rc $RPM_BUILD_ROOT%{_libexecdir}/droid-hybris/system/etc/init/hw/
+ 
+ # Now remove the mount commands from any .rc files as they're included in .mount unit files now
+@@ -894,7 +922,19 @@ ln -s /dev/null $RPM_BUILD_ROOT/etc/udev/rules.d/60-persistent-v4l.rules
+ # Install init-debug which will provide usb access and non-blocking telnet
+ init_script=%{android_root}/hybris/hybris-boot/init-script
+ 
+-if [ -f $init_script ] ; then
++if [ "%{device}" = Amber ]; then
++    # Use the same configfs/NCM setup as the device ramdisk.
++    init_script=out/target/product/%{device}/obj/ROOT/hybris-boot_intermediates/initramfs/init
++    grep -qx 'USB_FUNCTIONS=ncm' "$init_script" || exit 1
++    cp -a "$init_script" $RPM_BUILD_ROOT/init-debug
++    # Keep Android HAL state separate from LineageOS FBE userdata.
++    grep -qx '    rm /dev/block' "$init_script" || exit 1
++    sed -i '/^    rm \/dev\/block$/a\
++    mkdir -p /var/lib/amber-data || reboot -f\
++    chown 1000:1000 /var/lib/amber-data || reboot -f\
++    chmod 0771 /var/lib/amber-data || reboot -f\
++    mount --bind /var/lib/amber-data /data || reboot -f' "$RPM_BUILD_ROOT/init-debug"
++elif [ -f $init_script ] ; then
+ cp -a $init_script $RPM_BUILD_ROOT/init-debug
+ else
+ cp -a %{android_root}/hybris/hybris-boot/hb/init-script $RPM_BUILD_ROOT/init-debug

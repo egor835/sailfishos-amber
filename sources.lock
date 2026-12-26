@@ -1,0 +1,9 @@
+rpm/dhd https://github.com/mer-hybris/droid-hal-device 775f6c05123ca7e58422df1fcfd51943eb56920f
+hybris/droid-configs/droid-configs-device https://github.com/mer-hybris/droid-hal-configs bec4b2f66b718775bee26c883ca27f602ffd7606
+hybris/droid-hal-version-amber/droid-hal-version https://github.com/mer-hybris/droid-hal-version 09c2745f7cd0eb5f5b941e97272914b03a9cadf2
+hybris/mw/community-adaptation https://github.com/mer-hybris/community-adaptation.git 8afd97564b5d514d75c261ac995eb9fc58b58415
+hybris/mw/libhybris https://github.com/mer-hybris/libhybris.git 2b39e63191ad931a8440517f232a5f03beb692d3
+hybris/mw/mce-plugin-libhybris https://github.com/mer-hybris/mce-plugin-libhybris 2c48a3f1724b9e82acd13addb70f3201508c811a
+hybris/mw/pulseaudio-modules-droid https://github.com/mer-hybris/pulseaudio-modules-droid.git 546be47f65511821d0bd787ed19a92f2f02f0680
+hybris/mw/pulseaudio-modules-droid-hidl https://github.com/mer-hybris/pulseaudio-modules-droid-hidl.git 818df80bcb593250941d03150b236128da7fbc6a
+hybris/mw/qt5-qpa-hwcomposer-plugin https://github.com/mer-hybris/qt5-qpa-hwcomposer-plugin 31f4f6506702bd872ac47305fc8f8d75f2bb047b

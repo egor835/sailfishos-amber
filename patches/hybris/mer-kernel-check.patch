@@ -1,0 +1,17 @@
+diff --git a/mer_verify_kernel_config b/mer_verify_kernel_config
+index ca0e65c..ba0842d 100755
+--- a/mer_verify_kernel_config
++++ b/mer_verify_kernel_config
+@@ -95,6 +95,12 @@ while (<DATA>) {
+                     version2 => $version2};
+ }
+ 
++# Amber resets before init when VT is enabled, even without VT_CONSOLE.
++# Keep reporting the missing virtual consoles for this device.
++if (@ARGV == 1 && ($ARGV[0] =~ m{(?:^|/)target/product/Amber/obj/KERNEL_OBJ/\.config$}
++                   || ($ENV{AMBER_NO_VT} // '') eq '1')) {
++  $config{'CONFIG_VT'}{'warning'} = 1;
++}
+ my $kconfig_line = 0;
+ my $kernel_version;
+ 

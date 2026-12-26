@@ -1,0 +1,4 @@
+[apps/jolla-camera]
+# Jolla Camera selects the largest 16:9 mode (UHD on Amber).
+# Match the 2160p H.264 target in vendor/etc/media_profiles_V1_0.xml.
+videoBitRate=42000000

@@ -1,0 +1,3 @@
+# Qualcomm starts the voice path on the primary stream's routing parameter.
+# Deep buffer keeps the speaker route even when primary switches to the jack.
+load-module module-droid-card rate=48000 use_legacy_stream_set_parameters=true output_deep_buffer=false

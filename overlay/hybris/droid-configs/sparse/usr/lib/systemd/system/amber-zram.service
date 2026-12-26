@@ -1,0 +1,10 @@
+[Unit]
+Description=Amber compressed swap for Droid memory reclaim
+Requires=dev-zram0.device
+After=dev-zram0.device
+Before=droid-reclaim-memory.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'if grep -q "^/dev/zram0 " /proc/swaps; then exit 0; fi; test "$(cat /sys/block/zram0/disksize)" = 0; echo 1073741824 > /sys/block/zram0/disksize; /sbin/mkswap /dev/zram0; /sbin/swapon /dev/zram0'

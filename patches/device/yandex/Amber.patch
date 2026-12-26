@@ -1,0 +1,14 @@
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 45becb1..03ada7c 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -53,7 +53,8 @@ BOARD_KERNEL_TAGS_OFFSET := 0x00000100
+ BOARD_RAMDISK_OFFSET := 0x01000000
+ BOARD_KERNEL_IMAGE_NAME := Image.gz-dtb
+ TARGET_KERNEL_SOURCE := kernel/yandex/sdm660
+-TARGET_KERNEL_CONFIG := lineageos_Amber_defconfig
++TARGET_KERNEL_CONFIG := sailfish_Amber_defconfig
++BOARD_KERNEL_CMDLINE += hybris_initramfs
+ TARGET_KERNEL_VERSION := 4.4
+ TARGET_KERNEL_CLANG_COMPILE := true
+ 

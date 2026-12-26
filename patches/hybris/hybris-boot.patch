@@ -1,0 +1,59 @@
+diff --git a/Android.mk b/Android.mk
+index f1f7a83..4a7d077 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -300,6 +300,12 @@ else
+     ASSERT_DEVICE := $(subst |,\|,$(shell $(LOCAL_PATH)/assert-device $(TARGET_OTA_ASSERT_DEVICE)))
+ endif
+ 
++ifeq ($(TARGET_DEVICE),Amber)
++    # Amber recovery is in boot, and the adaptation mounts slot A explicitly.
++    HYBRIS_BOOT_PART := /dev/block/bootdevice/by-name/boot_a
++    ASSERT_DEVICE += assert(getprop("ro.boot.slot_suffix") == "_a");
++endif
++
+ USE_SET_METADATA := $(shell test $(ANDROID_VERSION_MAJOR) -eq 4 -a $(ANDROID_VERSION_MINOR) -ge 4 -o $(ANDROID_VERSION_MAJOR) -ge 5 && echo true)
+ 
+ ifeq ($(USE_SET_METADATA),true)
+diff --git a/fixup-mountpoints b/fixup-mountpoints
+index e4e3984..0e998e3 100755
+--- a/fixup-mountpoints
++++ b/fixup-mountpoints
+@@ -14,6 +14,37 @@ shift
+ echo "Fixing mount-points for device $DEVICE"
+ 
+ case "$DEVICE" in
++    "Amber")
++        # The early debug transport is NCM only. No VT on this board.
++        for file in "$@"; do
++            case "$file" in
++                */init|init)
++                    sed -i \
++                        -e 's/ CONFIG_VT; do/; do/' \
++                        -e 's@^ANDROID_USB=.*@ANDROID_USB=/nonexistent@' \
++                        -e '/functions\/rndis\.usb0/d' \
++                        -e 's/rndis_bam\.rndis/ncm.0/g' \
++                        -e 's/grep -q "rndis"/grep -q "ncm"/g' \
++                        -e '/lun=\/sys\/class\/android_usb\/f_mass_storage/d' \
++                        -e '/echo \/dev\/mmcblk0 > /d' \
++                        -e 's/USB_FUNCTIONS=rndis.*/USB_FUNCTIONS=ncm/' "$file"
++                    ;;
++            esac
++        done
++        # The adaptation targets slot A. userdata, misc and persist are shared.
++        sed -i -E \
++            -e 's@^What=/dev/disk/by-partlabel/@What=/dev/block/bootdevice/by-name/@' \
++            -e 's@block/bootdevice/by-name/userdata([^[:alnum:]_]|$)@mmcblk0p67\1@g' \
++            -e 's@block/bootdevice/by-name/boot(_a)?([^[:alnum:]_]|$)@mmcblk0p12\2@g' \
++            -e 's@block/bootdevice/by-name/system(_a)?([^[:alnum:]_]|$)@mmcblk0p14\2@g' \
++            -e 's@block/bootdevice/by-name/vendor(_a)?([^[:alnum:]_]|$)@mmcblk0p16\2@g' \
++            -e 's@block/bootdevice/by-name/modem(_a)?([^[:alnum:]_]|$)@mmcblk0p28\2@g' \
++            -e 's@block/bootdevice/by-name/dsp(_a)?([^[:alnum:]_]|$)@mmcblk0p30\2@g' \
++            -e 's@block/bootdevice/by-name/bluetooth(_a)?([^[:alnum:]_]|$)@mmcblk0p45\2@g' \
++            -e 's@block/bootdevice/by-name/persist([^[:alnum:]_]|$)@mmcblk0p53\1@g' \
++            -e 's@block/bootdevice/by-name/misc([^[:alnum:]_]|$)@mmcblk0p54\1@g' \
++            "$@"
++        ;;
+     "pdx235")
+         sed -i \
+             -e 's block/bootdevice/by-name/LTALabel sda3 ' \

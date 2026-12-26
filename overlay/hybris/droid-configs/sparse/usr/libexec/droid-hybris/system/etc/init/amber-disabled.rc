@@ -1,0 +1,4 @@
+# Qualcomm's Android DPM framework needs private Android framework symbols.
+# Sailfish uses ConnMan and oFono; keep the separate modem dpmQmiMgr running.
+service dpmd /system/product/bin/dpmd_HYBRIS_DISABLED
+    disabled

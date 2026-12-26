@@ -1,0 +1,10 @@
+/android/
+/sdk/
+/logs/
+/images/
+/kernel-*/
+/ccache/
+/clang-*/
+/clang-*.tar.gz
+/recovery-cache/
+__pycache__/
