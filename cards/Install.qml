@@ -5,6 +5,7 @@ ApplicationWindow {
     initialPage: Component {
         Page {
             id: page
+            readonly property bool ru: installer.russian
             property bool busy: false
             property string result: ""
             Connections {
@@ -30,13 +31,15 @@ ApplicationWindow {
                     width: parent.width - 2*x
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
-                    text: busy ? "Установка…" : result || "Установить APK в Android?"
+                    text: busy ? (page.ru ? "Установка…" : "Installing…")
+                               : result || (page.ru ? "Установить APK в Android?" : "Install this APK in Android?")
                 }
                 BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: busy }
                 Button {
                     anchors.horizontalCenter: parent.horizontalCenter
                     enabled: !busy
-                    text: result ? "Закрыть" : "Установить"
+                    text: result ? (page.ru ? "Закрыть" : "Close")
+                                 : (page.ru ? "Установить" : "Install")
                     onClicked: {
                         if (result) Qt.quit()
                         else {

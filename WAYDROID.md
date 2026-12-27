@@ -4,14 +4,16 @@
 
 ## Файлы
 
-Скачай [Amber Cards 5 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-5-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-5-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
+Скачай [Amber Cards 6 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-6-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-6-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
 
 ```sh
 cd ~/Downloads
-sha256sum -c amber-cards-5-aarch64.tar.gz.sha256 && tar xzf amber-cards-5-aarch64.tar.gz
+sha256sum -c amber-cards-6-aarch64.tar.gz.sha256 && tar xzf amber-cards-6-aarch64.tar.gz
 ```
 
 В `amber-cards/` лежат скрипты настройки и установщик карточек. Сохрани каталог для удаления.
+
+С версии 6 установщик APK и уведомления Amber Cards используют язык Sailfish: русский для локалей `ru`, английский для остальных. Названия приложений задаёт Android. При обновлении с настроенной версии 5 повторно применять исправления Android не нужно.
 
 ## Установка Waydroid
 
@@ -116,7 +118,7 @@ mb2 -t yandex52-amber-aarch64 build-shell bash -ec 'qmake cards.pro; make'
 <a id="uninstall"></a>
 ## Удаление APK крестиком в меню Sailfish
 
-Для Amber Cards 5 на `20-20260927-VANILLA-waydroid_arm64` останови Waydroid через **Stop daemon**. Выполни от root (`devel-su`), в том числе при обновлении с версии 4:
+Для Amber Cards 5 и новее на `20-20260927-VANILLA-waydroid_arm64` останови Waydroid через **Stop daemon**. Выполни от root (`devel-su`), в том числе при обновлении с версии 4:
 
 ```sh
 cd /home/defaultuser/Downloads/amber-cards

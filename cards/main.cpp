@@ -12,18 +12,25 @@ static const QString data = QDir::homePath() + "/.local/share/";
 
 class Installer : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool russian READ russian CONSTANT)
     QString path;
     QProcess process;
 public:
+    bool russian() const { return QLocale::system().language() == QLocale::Russian; }
+    QString failure() const {
+        return russian() ? QStringLiteral("Ошибка установки") : QStringLiteral("Installation failed");
+    }
     Installer(const QString &file) : path(file) {
         using Finished = void(QProcess::*)(int,QProcess::ExitStatus);
         connect(&process,static_cast<Finished>(&QProcess::finished),this,[this](int code,QProcess::ExitStatus status) {
             const auto error = QString::fromUtf8(process.readAllStandardError()).trimmed();
-            emit done(status == QProcess::NormalExit && !code ? tr("Приложение установлено") :
-                      error.isEmpty() ? tr("Ошибка установки") : error.section('\n',-1));
+            if (status == QProcess::NormalExit && !code)
+                emit done(russian() ? QStringLiteral("Приложение установлено") : QStringLiteral("App installed"));
+            else
+                emit done(error.isEmpty() ? failure() : error.section('\n',-1));
         });
         connect(&process,static_cast<void(QProcess::*)(QProcess::ProcessError)>(&QProcess::error),
-                this,[this] { emit done(process.errorString()); });
+                this,[this] { emit done(failure()); });
     }
     Q_INVOKABLE void install() {
         process.start(QDir::homePath()+"/.local/bin/amber-apps", {"install",path});

@@ -53,6 +53,7 @@ cat > "$handler" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Install in Waydroid
+Name[ru]=Установить в Waydroid
 NoDisplay=true
 X-Amber-Installer=true
 X-Nemo-Application-Type=no-invoker

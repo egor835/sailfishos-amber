@@ -14,6 +14,14 @@ icons = home / ".local/share/waydroid/data/icons"
 helper = home / ".local/bin/amber-apps"
 valid = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+")
 marker = "X-Amber-Waydroid=true"
+locale_name = os.getenv("LC_ALL") or os.getenv("LC_MESSAGES") or os.getenv("LANG", "")
+russian = re.split(r"[_@.-]", locale_name, maxsplit=1)[0].lower() == "ru"
+
+
+def message(en, ru):
+    return ru if russian else en
+
+
 # Built-in launchers in the supported VANILLA 20260927 image. IPlatform
 # doesn't expose ApplicationInfo.flags and removeApp changes installer info.
 builtin = {
@@ -105,14 +113,14 @@ def uninstall(filename):
     pkg = package_for_launcher(filename)
     platform = platform_service() if pkg and pkg not in builtin else None
     if not platform or platform.removeApp(pkg) != 0:
-        sys.exit("Waydroid не смог удалить приложение")
+        sys.exit(message("Waydroid could not uninstall the app", "Waydroid не смог удалить приложение"))
     # PackageInstaller.uninstall returns before Android commits the change.
     for _ in range(20):
         time.sleep(0.5)
         entries = platform.getAppsInfo()
         if entries and all(app["packageName"] != pkg for app in entries):
             return
-    sys.exit("Android не подтвердил удаление приложения")
+    sys.exit(message("Android did not confirm removal", "Android не подтвердил удаление приложения"))
 
 
 def watch():
@@ -132,8 +140,11 @@ def watch():
             subprocess.run([helper, "uninstall", filename], timeout=60, check=True)
         except (OSError, subprocess.SubprocessError) as error:
             print(error, file=sys.stderr)
-            text = ("Встроенное приложение Android" if pkg in builtin
-                    else f"Не удалось удалить {pkg}. Проверь Waydroid.")
+            if pkg in builtin:
+                text = message("Built-in Android app", "Встроенное приложение Android")
+            else:
+                text = message(f"Could not uninstall {pkg}. Check Waydroid.",
+                               f"Не удалось удалить {pkg}. Проверь Waydroid.")
             notifications = bus.get_object("org.freedesktop.Notifications",
                                            "/org/freedesktop/Notifications", introspect=False)
             hints = dbus.Dictionary({"x-nemo-preview-body": text}, signature="sv")
@@ -209,15 +220,16 @@ def install(source):
     import zipfile
     apk = Path(source)
     if not apk.is_file() or apk.suffix.lower() != ".apk":
-        sys.exit("Файл APK недоступен")
+        sys.exit(message("APK file unavailable", "Файл APK недоступен"))
     try:
         with zipfile.ZipFile(apk) as archive:
             archive.getinfo("AndroidManifest.xml")
     except (KeyError, zipfile.BadZipFile):
-        sys.exit("Некорректный APK")
+        sys.exit(message("Invalid APK", "Некорректный APK"))
     platform = platform_service()
     if not platform:
-        sys.exit("Запусти Waydroid в настройках и дождись появления ярлыков")
+        sys.exit(message("Start Waydroid in Settings and wait for the app icons to appear",
+                         "Запусти Waydroid в настройках и дождись появления ярлыков"))
     folder = icons.parent / "waydroid_tmp"
     folder.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=folder, suffix=".apk") as target:
@@ -227,12 +239,13 @@ def install(source):
         os.fchmod(target.fileno(), 0o644)
         result = platform.installApp("/data/waydroid_tmp/" + Path(target.name).name)
         if result != 0:
-            sys.exit(f"Android отклонил APK (код {result})")
+            sys.exit(message(f"Android rejected the APK (code {result})",
+                             f"Android отклонил APK (код {result})"))
 
 
 if __name__ == "__main__":
     if os.getuid() == 0:
-        sys.exit("Run as the Sailfish user")
+        sys.exit(message("Run as the Sailfish user", "Запусти от обычного пользователя Sailfish"))
     if sys.argv[1:] in (["sync"], ["remove"]):
         sync(sys.argv[1] == "remove")
     elif sys.argv[1:] == ["watch"]:
