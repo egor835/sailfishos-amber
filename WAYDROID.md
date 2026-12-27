@@ -1,6 +1,6 @@
 # Waydroid на Amber07
 
-На телефоне с Amber07 проверены Waydroid 1.5.4 Hybris, Android 13 / LineageOS 20 VANILLA, HALIUM_11, изолированные devpts, сеть и сенсорный ввод. Waydroid ставится отдельно. Если он уже работает, переходи к [карточкам](#cards).
+На телефоне с Amber07 проверены Waydroid 1.5.4 Hybris, Android 13 / LineageOS 20 VANILLA, HALIUM_11, изолированные devpts, сеть и сенсорный ввод. Waydroid ставится отдельно. Если он уже работает, сначала примени [обход сбоя Wi-Fi](#tso), затем переходи к [карточкам](#cards).
 
 ## Файлы
 
@@ -38,6 +38,22 @@ systemctl enable --now waydroid-container
 ```
 
 Скрипт читает исходный `system.img`, исключает из `hosthals.xml` отсутствующий сервис вибратора и настраивает `rp_filter` только для контейнера. Если существующий overlay отличается, скрипт останавливается. После обновления образов перепроверь overlay и конфигурацию LXC.
+
+<a id="tso"></a>
+## Обход перезагрузки при работе Waydroid по Wi-Fi
+
+На Amber07 при сетевой нагрузке зафиксирована паника ядра 4.4.205: `__qdf_nbuf_get_tso_info` → `swiotlb_map_page` → `BUG_ON(!nslots)` в `lib/swiotlb.c:462`. Обход отключает TCP segmentation offload на `eth0` внутри Waydroid при каждом запуске, до старта Android. На `wlan0` Sailfish настройка сохраняется. Сам драйвер Qualcomm остаётся прежним.
+
+Скачай отдельно [amber-tso.py](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-tso.py) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-tso.py.sha256). После `waydroid init` и настройки выше останови сессию через **Настройки → Waydroid → Stop daemon**. В терминале:
+
+```sh
+cd ~/Downloads
+sha256sum -c amber-tso.py.sha256
+# Только после успешной проверки:
+devel-su python3 -I /home/defaultuser/Downloads/amber-tso.py install
+```
+
+Запусти **Start daemon**. Проверено с LXC 6.0.6. Если хук не может отключить TSO, запуск контейнера прерывается. Для удаления при остановленной сессии замени `install` на `remove`. После пересоздания конфигурации LXC повтори установку. Повторный `waydroid init` для этого исправления не нужен.
 
 ## Запуск и два одинаковых ярлыка
 
