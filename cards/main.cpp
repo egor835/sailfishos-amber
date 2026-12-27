@@ -8,6 +8,28 @@ static const QString service = "org.amber.Cards";
 static const QString wd = "/usr/bin/waydroid";
 static const QString data = QDir::homePath() + "/.local/share/";
 
+class Installer : public QObject {
+    Q_OBJECT
+    QString path;
+    QProcess process;
+public:
+    Installer(const QString &file) : path(file) {
+        using Finished = void(QProcess::*)(int,QProcess::ExitStatus);
+        connect(&process,static_cast<Finished>(&QProcess::finished),this,[this](int code,QProcess::ExitStatus status) {
+            const auto error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+            emit done(status == QProcess::NormalExit && !code ? tr("Приложение установлено") :
+                      error.isEmpty() ? tr("Ошибка установки") : error.section('\n',-1));
+        });
+        connect(&process,static_cast<void(QProcess::*)(QProcess::ProcessError)>(&QProcess::error),
+                this,[this] { emit done(process.errorString()); });
+    }
+    Q_INVOKABLE void install() {
+        process.start(QDir::homePath()+"/.local/bin/amber-apps", {"install",path});
+    }
+signals:
+    void done(const QString &result);
+};
+
 class Cover : public QQuickPaintedItem {
     QImage icon;
     QString label;
@@ -137,8 +159,26 @@ public:
         qDeleteAll(windows);
     }
 public slots:
-    void Open(const QString &pkg, const QString &label) {
+    // Lipstick passes X-Maemo-Fixed-Args as a single string array.
+    void Launch(const QStringList &args) {
+        if (args.size() != 1) return;
+        const QString pkg = args.first();
         if (!QRegularExpression("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$").match(pkg).hasMatch()) return;
+        QFile desktop(data + "applications/amber-android-" + pkg + ".desktop");
+        if (!desktop.open(QIODevice::ReadOnly)) return;
+        const auto lines = QString::fromUtf8(desktop.readAll()).split('\n');
+        if (!lines.contains("X-Amber-Waydroid=true")) return;
+        for (const auto &line : lines) {
+            if (!line.startsWith("Name=")) continue;
+            QString label = line.mid(5);
+            const QString suffix = QString::fromUtf8(" · Android");
+            if (label.endsWith(suffix)) label.chop(suffix.size());
+            Open(pkg, label);
+            return;
+        }
+    }
+private:
+    void Open(const QString &pkg, const QString &label) {
         auto &w = windows[pkg];
         if (!w) {
             w = new QQuickWindow;
@@ -163,7 +203,6 @@ public slots:
                 if (selected == pkg) selected.clear();
                 if (running == pkg) running.clear();
                 w->deleteLater();
-                if (windows.isEmpty()) qApp->quit();
             });
         }
         w->showFullScreen();
@@ -180,15 +219,26 @@ int main(int argc, char **argv) {
     qputenv("QSG_RENDER_LOOP","basic");
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QGuiApplication app(argc,argv);
-    if (argc != 3) return 2;
-    auto bus = QDBusConnection::sessionBus();
-    auto args = app.arguments();
-    if (!bus.registerService(service)) {
-        QDBusInterface cards(service, "/", service);
-        return cards.call("Open",args[1],args[2]).type() == QDBusMessage::ErrorMessage;
+    if (argc == 3 && app.arguments()[1] == "--install") {
+        QString path = app.arguments()[2];
+        if (path.startsWith("file:")) path = QUrl(path).toLocalFile();
+        Installer installer(path);
+        QQuickView view;
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.rootContext()->setContextProperty("installer",&installer);
+        view.rootContext()->setContextProperty("apkName",QFileInfo(path).fileName());
+        QObject::connect(view.engine(),&QQmlEngine::quit,&app,&QCoreApplication::quit);
+        view.setSource(QUrl::fromLocalFile(data+"amber-cards/Install.qml"));
+        if (view.status() == QQuickView::Error) return 1;
+        view.showFullScreen();
+        return app.exec();
     }
+    if (argc != 1) return 2;
+    app.setQuitOnLastWindowClosed(false);
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.registerService(service)) return 1;
     if (bus.interface()->isServiceRegistered("id.waydro.Session")) {
-        qWarning() << "Close Waydroid Runner before starting cards";
+        qWarning() << "Waydroid session already running";
         return 1;
     }
     QDir runtime(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation));
@@ -197,7 +247,6 @@ int main(int argc, char **argv) {
         if (runtime.exists(name)) continue;
         Cards cards(name);
         bus.registerObject("/", &cards, QDBusConnection::ExportAllSlots);
-        cards.Open(args[1],args[2]);
         return app.exec();
     }
     return 1;

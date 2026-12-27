@@ -11,7 +11,6 @@ from types import SimpleNamespace
 home = Path.home()
 apps = home / ".local/share/applications"
 icons = home / ".local/share/waydroid/data/icons"
-binary = home / ".local/bin/amber-cards"
 helper = home / ".local/bin/amber-apps"
 valid = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+")
 marker = "X-Amber-Waydroid=true"
@@ -21,19 +20,26 @@ def desktop(pkg):
     return apps / f"amber-android-{pkg}.desktop"
 
 
+def platform_service():
+    import dbus
+    bus = dbus.SessionBus()
+    if not all(bus.name_has_owner(name) for name in ("org.amber.Cards", "id.waydro.Session")):
+        return None
+    sys.path.insert(0, "/usr/lib/waydroid")
+    import tools
+    from tools.interfaces import IPlatform
+    platform = IPlatform.get_service(SimpleNamespace(config="/var/lib/waydroid/waydroid.cfg"))
+    if platform and platform.getprop("sys.boot_completed", "") == "1":
+        return platform
+
+
 def sync(remove=False):
     apps.mkdir(parents=True, exist_ok=True)
     old = {f for f in apps.glob("amber-android-*.desktop")
            if not f.is_symlink() and marker in f.read_text().splitlines()}
     if not remove:
-        import dbus
-        if not dbus.SessionBus().name_has_owner("id.waydro.Session"):
-            return
-        sys.path.insert(0, "/usr/lib/waydroid")
-        import tools
-        from tools.interfaces import IPlatform
-        platform = IPlatform.get_service(SimpleNamespace(config="/var/lib/waydroid/waydroid.cfg"))
-        if not platform or platform.getprop("sys.boot_completed", "") != "1":
+        platform = platform_service()
+        if not platform:
             return
         entries = platform.getAppsInfo()
         if not entries:
@@ -54,8 +60,11 @@ Type=Application
 {marker}
 X-Nemo-Application-Type=no-invoker
 Name={name} · Android
-Icon={icon if icon.is_file() else 'waydroid-runner'}
-Exec={helper} open {pkg}
+Icon={icon if icon.is_file() else 'waydroid'}
+X-Maemo-Service=org.amber.Cards
+X-Maemo-Object-Path=/
+X-Maemo-Method=org.amber.Cards.Launch
+X-Maemo-Fixed-Args={pkg}
 
 [X-Sailjail]
 Sandboxing=Disabled
@@ -111,21 +120,30 @@ def watch():
     watcher.cancel()
 
 
-def launch(pkg):
-    import dbus
-    bus = dbus.SessionBus()
-    label = next(line[5:] for line in desktop(pkg).read_text().splitlines()
-                 if line.startswith("Name=")).removesuffix(" · Android")
-    if bus.name_has_owner("org.amber.Cards"):
-        cards = bus.get_object("org.amber.Cards", "/")
-        cards.Open(pkg, label, dbus_interface="org.amber.Cards")
-    elif bus.name_has_owner("id.waydro.Session"):
-        notices = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
-        notices.Notify("Amber", 0, "waydroid-runner", "Waydroid",
-                       "Сначала закрой Waydroid Runner", [], {}, 5000,
-                       dbus_interface="org.freedesktop.Notifications")
-    else:
-        subprocess.run(["systemd-run", "--user", str(binary), pkg, label], check=True)
+def install(source):
+    import shutil
+    import zipfile
+    apk = Path(source)
+    if not apk.is_file() or apk.suffix.lower() != ".apk":
+        sys.exit("Файл APK недоступен")
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            archive.getinfo("AndroidManifest.xml")
+    except (KeyError, zipfile.BadZipFile):
+        sys.exit("Некорректный APK")
+    platform = platform_service()
+    if not platform:
+        sys.exit("Запусти Waydroid в настройках и дождись появления ярлыков")
+    folder = icons.parent / "waydroid_tmp"
+    folder.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=folder, suffix=".apk") as target:
+        with apk.open("rb") as src:
+            shutil.copyfileobj(src, target, 1024 * 1024)
+        target.flush()
+        os.fchmod(target.fileno(), 0o644)
+        result = platform.installApp("/data/waydroid_tmp/" + Path(target.name).name)
+        if result != 0:
+            sys.exit(f"Android отклонил APK (код {result})")
 
 
 if __name__ == "__main__":
@@ -135,7 +153,7 @@ if __name__ == "__main__":
         sync(sys.argv[1] == "remove")
     elif sys.argv[1:] == ["watch"]:
         watch()
-    elif len(sys.argv) == 3 and sys.argv[1] == "open" and valid.fullmatch(sys.argv[2]):
-        launch(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "install":
+        install(sys.argv[2])
     else:
-        sys.exit("amber-apps sync | remove | open PACKAGE")
+        sys.exit("amber-apps sync | remove | watch | install FILE")

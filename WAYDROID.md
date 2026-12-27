@@ -4,11 +4,11 @@
 
 ## Файлы
 
-Скачай [архив ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-1-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-1-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
+Скачай [Amber Cards 2 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-2-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-2-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
 
 ```sh
 cd ~/Downloads
-sha256sum -c amber-cards-1-aarch64.tar.gz.sha256 && tar xzf amber-cards-1-aarch64.tar.gz
+sha256sum -c amber-cards-2-aarch64.tar.gz.sha256 && tar xzf amber-cards-2-aarch64.tar.gz
 ```
 
 В `amber-cards/` лежат оба скрипта настройки и установщик карточек. Сохрани каталог для удаления.
@@ -22,7 +22,7 @@ sha256sum -c amber-cards-1-aarch64.tar.gz.sha256 && tar xzf amber-cards-1-aarch6
 ```sh
 zypper ar -p 120 https://repo.sailfishos.org/obs/sailfishos:/chum:/testing/5.2_aarch64/ amber-chum-testing
 zypper ref amber-chum-testing
-zypper in waydroid waydroid-gbinder-config-hybris waydroid-settings waydroid-runner waydroid-sensors
+zypper in waydroid waydroid-gbinder-config-hybris waydroid-settings waydroid-sensors qt5-qtwayland-wayland_egl
 zypper mr -d amber-chum-testing
 waydroid init
 ```
@@ -41,11 +41,12 @@ systemctl enable --now waydroid-container
 
 ## Запуск и два одинаковых ярлыка
 
-Оставь **Waydroid Runner** для полного рабочего стола. Прямой `waydroid show-full-ui` занимает сессию и на Amber не принимает касания. При закрытой сессии от root скрой прямой ярлык:
+С Amber Cards 2 управление идёт через настройки. Прямой `waydroid show-full-ui` занимает сессию и на Amber не принимает касания. При закрытой сессии от root скрой прямой ярлык и удали Runner, если он установлен:
 
 ```sh
 cd /usr/share/applications
-test -f waydroid-runner.desktop && mv -n waydroid.desktop waydroid.desktop.amber-disabled
+test ! -f waydroid.desktop || mv -n waydroid.desktop waydroid.desktop.amber-disabled
+rpm -q waydroid-runner && rpm -e waydroid-runner
 ```
 
 Для возврата поменяй пути `mv` местами. После обновления пакета дубль может появиться снова.
@@ -56,24 +57,26 @@ test -f waydroid-runner.desktop && mv -n waydroid.desktop waydroid.desktop.amber
 systemctl disable --now dnsmasq.service
 ```
 
-Waydroid запустит свой dnsmasq. Запусти Runner, проверь `waydroid status`, `waydroid prop get sys.boot_completed` (ожидается `1`) и `waydroid app list`.
+Waydroid запустит свой dnsmasq. После запуска проверь `waydroid status`, `waydroid prop get sys.boot_completed` (ожидается `1`) и `waydroid app list`.
 
 <a id="cards"></a>
 ## Amber Cards: приложения в меню Sailfish
 
-Распакуй [архив](#файлы). Для первой синхронизации открой Runner, дождись рабочего стола Android и сверни его. В терминале **без root**:
+Распакуй [архив](#файлы). Закрой старые карточки и Runner. Установка и обновление с первой версии **без root**:
 
 ```sh
-waydroid prop set persist.waydroid.multi_windows false
+waydroid session stop
 cd ~/Downloads/amber-cards
 sh install.sh
-~/.local/bin/amber-apps sync
-waydroid session stop
 ```
 
-Нажми в меню на приложение с пометкой `· Android`. Первый запуск поднимает Android и занимает несколько десятков секунд. Для переключения используй сетку Sailfish. Фоновые карточки показывают иконку и название. Закрытие последней карточки завершает сессию. Для полного рабочего стола сначала закрой все карточки, а перед запуском карточек закрой Runner.
+1. **Настройки → Waydroid → Start daemon**. Через несколько десятков секунд появятся ярлыки `· Android`. Автозапуск при включении телефона настраивается отдельно.
+2. Открывай приложения из меню и переключайся через сетку Sailfish. Ярлыки обращаются к менеджеру карточек по D-Bus без временной обложки запуска. Закрытие последней карточки оставляет Android работающим.
+3. **Stop daemon** завершает сессию и убирает ярлыки. Эквивалент в терминале: `systemctl --user stop waydroid-session` (для запуска замени `stop` на `start`).
 
-На калькуляторе и Jelly проверены касания и сохранение состояния при переключении. Интеграция экспериментальная: одна карточка на пакет, приложения с несколькими задачами могут отображаться некорректно. Штатный `multi_windows=true` на этой сборке даёт прозрачные окна без ввода.
+**Установка APK:** после появления ярлыков открой скачанный `.apk` в загрузках браузера или файловом менеджере, выбери **Install in Waydroid** и подтверди установку. Для обычных APK, не наборов split APK. Диагностика из терминала: `~/.local/bin/amber-apps install "$HOME/Downloads/имя.apk"` устанавливает файл сразу.
+
+На калькуляторе и Jelly проверены касания и сохранение состояния при переключении. Интеграция экспериментальная: одна карточка на пакет, приложения с несколькими задачами могут отображаться некорректно. Если раньше включал многооконность, при работающем Android выполни `waydroid prop set persist.waydroid.multi_windows false`, затем Stop и Start daemon.
 
 `amber-apps.service` следит за сессией и иконками. Если ярлык не обновился, при работающем Android выполни `~/.local/bin/amber-apps sync`. Диагностика: `systemctl --user status amber-apps.service`, от root — `journalctl -b -t amber-cards`.
 
@@ -85,7 +88,7 @@ waydroid session stop
 
 Признак в `waydroid shell -- logcat -d -b crash` от root: `NetworkStatsService.deleteKernelTagData` и `UID_REMOVED`. На Android 13 `20-20260927-VANILLA-waydroid_arm64` отсутствует таблица BPF. [Скрипт](scripts/amber-netstats.py) пропускает очистку отсутствующей таблицы, сохраняя очистку статистики Android. Он проверяет SHA-256 исходного JAR и не меняет `system.img`.
 
-Закрой Runner и карточки, выполни `waydroid session stop` от обычного пользователя. Затем от root:
+Останови сессию через Stop daemon. Затем от root:
 
 ```sh
 python3 /home/defaultuser/Downloads/amber-cards/amber-netstats.py
