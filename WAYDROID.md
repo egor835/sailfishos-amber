@@ -1,10 +1,23 @@
 # Waydroid на Amber07
 
-Waydroid устанавливается отдельно. На Amber06 проверялись Waydroid 1.5.4 Hybris, Android 13 / LineageOS 20 VANILLA, HALIUM_11, графика Adreno, сеть и звук. Проверка нового режима devpts на телефоне с Amber07 ещё нужна.
+На телефоне с Amber07 проверены Waydroid 1.5.4 Hybris, Android 13 / LineageOS 20 VANILLA, HALIUM_11, изолированные devpts, сеть и сенсорный ввод. Waydroid ставится отдельно. Если он уже работает, переходи к [карточкам](#cards).
+
+## Файлы
+
+Скачай [архив ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-1-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-1-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
+
+```sh
+cd ~/Downloads
+sha256sum -c amber-cards-1-aarch64.tar.gz.sha256 && tar xzf amber-cards-1-aarch64.tar.gz
+```
+
+В `amber-cards/` лежат оба скрипта настройки и установщик карточек. Сохрани каталог для удаления.
+
+## Установка Waydroid
 
 Если Waydroid уже работал на Amber06, сначала попробуй обычный запуск после update. Не запускай принудительную переинициализацию. Обновление узнаёт прежний `init.rc` по SHA-256, восстанавливает `lxc.pty.max = 10`, убирает только известную подмену devpts и сохраняет Android-данные.
 
-Для новой установки скопируй `scripts/amber-waydroid.py` на телефон. Из терминала с правами root (`devel-su`):
+Для новой установки от root (`devel-su`):
 
 ```sh
 zypper ar -p 120 https://repo.sailfishos.org/obs/sailfishos:/chum:/testing/5.2_aarch64/ amber-chum-testing
@@ -16,14 +29,73 @@ waydroid init
 
 Это сторонний тестовый репозиторий с изменяемым составом. Метаданные проверенной сборки были без подписи. Если zypper отклоняет их, проверь источник и пакеты, не отключай проверку глобально. Для скрипта нужны Python 3, `debugfs` и `lxc-info`. Проверь `vendor_type = HALIUM_11` в `/var/lib/waydroid/waydroid.cfg` и наличие `/dev/anbox-{binder,hwbinder,vndbinder}`.
 
-Останови сессию из терминала обычного пользователя (`systemctl --user stop waydroid-session`), затем от root:
+Закрой Runner и карточки. От обычного пользователя выполни `waydroid session stop`, затем от root:
 
 ```sh
 systemctl stop waydroid-container
-python3 /путь/к/amber-waydroid.py
-systemctl start waydroid-container
+python3 /home/defaultuser/Downloads/amber-cards/amber-waydroid.py
+systemctl enable --now waydroid-container
 ```
 
 Скрипт читает исходный `system.img`, исключает из `hosthals.xml` отсутствующий сервис вибратора и настраивает `rp_filter` только для контейнера. Если существующий overlay отличается, скрипт останавливается. После обновления образов перепроверь overlay и конфигурацию LXC.
 
-Запускай `waydroid-runner` от обычного пользователя в графической сессии. Проверки: `waydroid status`, `waydroid app list`, от root — `waydroid shell getprop sys.boot_completed` (ожидается `1`). При зависании посмотри `waydroid log` и `waydroid shell -- logcat -d`.
+## Запуск и два одинаковых ярлыка
+
+Оставь **Waydroid Runner** для полного рабочего стола. Прямой `waydroid show-full-ui` занимает сессию и на Amber не принимает касания. При закрытой сессии от root скрой прямой ярлык:
+
+```sh
+cd /usr/share/applications
+test -f waydroid-runner.desktop && mv -n waydroid.desktop waydroid.desktop.amber-disabled
+```
+
+Для возврата поменяй пути `mv` местами. После обновления пакета дубль может появиться снова.
+
+Если после перезагрузки `waydroid log` показывает `192.168.240.1: Address already in use`, проверь `systemctl is-active dnsmasq systemd-resolved`. На Amber07 с DNS через `systemd-resolved` (`127.0.0.53`) отключи конфликтующую системную службу от root:
+
+```sh
+systemctl disable --now dnsmasq.service
+```
+
+Waydroid запустит свой dnsmasq. Запусти Runner, проверь `waydroid status`, `waydroid prop get sys.boot_completed` (ожидается `1`) и `waydroid app list`.
+
+<a id="cards"></a>
+## Amber Cards: приложения в меню Sailfish
+
+Распакуй [архив](#файлы). Для первой синхронизации открой Runner, дождись рабочего стола Android и сверни его. В терминале **без root**:
+
+```sh
+waydroid prop set persist.waydroid.multi_windows false
+cd ~/Downloads/amber-cards
+sh install.sh
+~/.local/bin/amber-apps sync
+waydroid session stop
+```
+
+Нажми в меню на приложение с пометкой `· Android`. Первый запуск поднимает Android и занимает несколько десятков секунд. Для переключения используй сетку Sailfish. Фоновые карточки показывают иконку и название. Закрытие последней карточки завершает сессию. Для полного рабочего стола сначала закрой все карточки, а перед запуском карточек закрой Runner.
+
+На калькуляторе и Jelly проверены касания и сохранение состояния при переключении. Интеграция экспериментальная: одна карточка на пакет, приложения с несколькими задачами могут отображаться некорректно. Штатный `multi_windows=true` на этой сборке даёт прозрачные окна без ввода.
+
+`amber-apps.service` следит за сессией и иконками. Если ярлык не обновился, при работающем Android выполни `~/.local/bin/amber-apps sync`. Диагностика: `systemctl --user status amber-apps.service`, от root — `journalctl -b -t amber-cards`.
+
+Удаление: закрой карточки и выполни `sh ~/Downloads/amber-cards/install.sh remove` от обычного пользователя. Удаляются служба, программы интеграции и созданные ими ярлыки. Android-приложения и данные сохраняются.
+
+Исходники: [cards/](cards/). Для сборки в SDK с Qt Quick, D-Bus и QtCompositor 5.6 из каталога `cards`: `mb2 -t yandex52-amber-aarch64 build-shell bash -ec 'qmake cards.pro; make'`.
+
+## Перезапуск Android при удалении APK
+
+Признак в `waydroid shell -- logcat -d -b crash` от root: `NetworkStatsService.deleteKernelTagData` и `UID_REMOVED`. На Android 13 `20-20260927-VANILLA-waydroid_arm64` отсутствует таблица BPF. [Скрипт](scripts/amber-netstats.py) пропускает очистку отсутствующей таблицы, сохраняя очистку статистики Android. Он проверяет SHA-256 исходного JAR и не меняет `system.img`.
+
+Закрой Runner и карточки, выполни `waydroid session stop` от обычного пользователя. Затем от root:
+
+```sh
+python3 /home/defaultuser/Downloads/amber-cards/amber-netstats.py
+```
+
+При `Unsupported` не применяй исправление к другой версии. Запусти Android как обычно. Проверено двойным удалением тестового APK через `waydroid shell -- pm uninstall org.amber.cards.test`: `system_server` сохранил PID, ярлык исчез автоматически.
+
+Для отката **перед обновлением образа** или при проблемах с загрузкой останови сессию и от root убери только созданный скриптом файл:
+
+```sh
+jar=/var/lib/waydroid/overlay/system/apex/com.android.tethering/javalib/service-connectivity.jar
+echo "41f28c54349ed7f26767408f3a051d7650cc52d4c873a1f3206af73ea3a63b0f  $jar" | sha256sum -c - && rm "$jar"
+```

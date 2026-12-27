@@ -1,0 +1,10 @@
+[Unit]
+Description=Update Android launchers in Sailfish
+
+[Service]
+ExecStart=%h/.local/bin/amber-apps watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

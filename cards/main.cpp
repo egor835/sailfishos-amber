@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+#include <QtQuick>
+#include <QtDBus>
+#include <QtCompositor>
+Q_DECLARE_OPAQUE_POINTER(QQuickCloseEvent*)
+
+static const QString service = "org.amber.Cards";
+static const QString wd = "/usr/bin/waydroid";
+static const QString data = QDir::homePath() + "/.local/share/";
+
+class Cover : public QQuickPaintedItem {
+    QImage icon;
+    QString label;
+public:
+    Cover(QQuickWindow *window, const QString &pkg) : QQuickPaintedItem(window->contentItem()) {
+        setSize(window->size());
+        icon.load(data + "waydroid/data/icons/" + pkg + ".png");
+        label = window->title();
+    }
+    void paint(QPainter *p) override {
+        p->fillRect(boundingRect(), QColor("#192d40"));
+        int side = width() / 3;
+        p->drawImage(QRectF(side, height()/2-side*.7, side, side), icon);
+        QFont font;
+        font.setPixelSize(width()/11);
+        p->setFont(font);
+        p->setPen(Qt::white);
+        p->drawText(QRectF(0,height()/2+side*.4,width(),side), Qt::AlignHCenter,
+                    QFontMetrics(font).elidedText(label,Qt::ElideRight,width()*.94));
+    }
+};
+
+// Waydroid's single-window mode keeps a separate wl_surface per Android
+// task. Keyboard focus on that surface brings the task back to the front.
+class Cards : public QObject, public QWaylandQuickCompositor {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.amber.Cards")
+    QMap<QString,QQuickWindow*> windows;
+    QMap<QString,QPointer<QWaylandSurfaceItem>> views;
+    QQuickWindow output;
+    QProcess session, command;
+    QTimer boot;
+    QString selected, running;
+    bool ready = false;
+    int tries = 0;
+
+    void attach(const QString &pkg) {
+        auto display = views.value(pkg);
+        auto w = windows.value(pkg);
+        if (!display || !w) return;
+        display->setParentItem(w->contentItem());
+        display->setSize(w->size());
+        display->setZ(1);
+        display->setTouchEventsEnabled(true);
+        bool active = w->isActive() && selected == pkg;
+        if (active) display->takeFocus();
+        display->setVisible(active);
+        w->update();
+    }
+    void select(const QString &pkg) {
+        selected = pkg;
+        if (views.value(pkg)) {
+            attach(pkg);
+            return;
+        }
+        if (ready && running != pkg && command.state() == QProcess::NotRunning) {
+            running = pkg;
+            qInfo() << "Opening" << pkg;
+            command.start(wd, {"app","launch",pkg});
+        }
+    }
+    void surfaceCreated(QWaylandSurface *s) override {
+        connect(s,&QWaylandSurface::redraw,this,[this] {
+            if (auto w = windows.value(selected)) w->update();
+        });
+        connect(s, &QWaylandSurface::mapped, this, [this,s] {
+            if (s->views().isEmpty() || s->size().width() < 2) return;
+            QString pkg = running.isEmpty() ? selected : running;
+            for (auto it = windows.cbegin(); it != windows.cend(); ++it)
+                if (it.value()->title() == s->title()) pkg = it.key();
+            if (pkg.isEmpty()) return;
+            auto display = static_cast<QWaylandSurfaceItem*>(s->views().first());
+            if (views.value(pkg) && views.value(pkg) != display)
+                views.value(pkg)->setParentItem(nullptr);
+            views[pkg] = display;
+            qInfo() << "Android surface" << s->size() << s->title() << pkg;
+            if (running == pkg) running.clear();
+            attach(pkg);
+            if (selected != pkg && !selected.isEmpty()) select(selected);
+        });
+        connect(s,&QWaylandSurface::unmapped,this,[this,s] {
+            for (auto &view : views)
+                if (view && view->surface() == s) {
+                    view->setParentItem(nullptr);
+                    view.clear();
+                }
+        });
+    }
+public:
+    Cards(const QByteArray &socket) :
+        QWaylandQuickCompositor(socket.constData(), DefaultExtensions | SubSurfaceExtension) {
+        output.resize(QGuiApplication::primaryScreen()->size());
+        createOutput(&output,"Amber","Android");
+        setOutputGeometry(QRect(QPoint(),output.size()));
+        addDefaultShell();
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("WAYLAND_DISPLAY",socket);
+        session.setProcessEnvironment(env);
+        session.setProcessChannelMode(QProcess::ForwardedChannels);
+        using Finished = void(QProcess::*)(int,QProcess::ExitStatus);
+        connect(&session,static_cast<Finished>(&QProcess::finished),this,[] { qApp->quit(); });
+        connect(&command,static_cast<Finished>(&QProcess::finished),this,[this] {
+            if (!ready) {
+                if (command.readAllStandardOutput().trimmed() != "1") {
+                    if (++tries > 70) qApp->quit();
+                    else boot.start(1000);
+                    return;
+                }
+                ready = true;
+                QProcess::startDetached(QDir::homePath() + "/.local/bin/amber-apps", {"sync"});
+            }
+            if (!selected.isEmpty()) select(selected);
+        });
+        boot.setSingleShot(true);
+        connect(&boot,&QTimer::timeout,this,[this] {
+            command.start(wd,{"prop","get","sys.boot_completed"});
+        });
+        session.start(wd,{"session","start"});
+        boot.start(2000);
+    }
+    ~Cards() {
+        for (auto &view : views) if (view) view->setParentItem(nullptr);
+        if (session.state() == QProcess::Running) {
+            session.terminate();
+            session.waitForFinished(6000);
+        }
+        qDeleteAll(windows);
+    }
+public slots:
+    void Open(const QString &pkg, const QString &label) {
+        if (!QRegularExpression("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$").match(pkg).hasMatch()) return;
+        auto &w = windows[pkg];
+        if (!w) {
+            w = new QQuickWindow;
+            w->resize(output.size());
+            w->setTitle(label);
+            new Cover(w,pkg);
+            // Qt 5.6 imports Android buffers on the output's sync signal.
+            // The real GL context belongs to the currently rendering card.
+            connect(w,&QQuickWindow::beforeSynchronizing,this,[this,w] {
+                if (windows.value(selected) == w) emit output.beforeSynchronizing();
+            },Qt::DirectConnection);
+            connect(w,&QQuickWindow::afterRendering,this,[this] {
+                sendFrameCallbacks(surfaces());
+            },Qt::QueuedConnection);
+            connect(w,&QWindow::activeChanged,this,[this,pkg,w] {
+                if (w->isActive()) select(pkg);
+                else if (views.value(pkg)) views.value(pkg)->setVisible(false);
+            });
+            connect(w,&QQuickWindow::closing,this,[this,pkg,w] {
+                if (views.value(pkg)) views.value(pkg)->setParentItem(nullptr);
+                windows.remove(pkg);
+                if (selected == pkg) selected.clear();
+                if (running == pkg) running.clear();
+                w->deleteLater();
+                if (windows.isEmpty()) qApp->quit();
+            });
+        }
+        w->showFullScreen();
+        select(pkg);
+        // Lipstick may defer activation while the launcher is visible.
+        // Restore the Android task even before activeChanged arrives.
+        if (!w->isActive() && views.value(pkg)) views.value(pkg)->takeFocus();
+        w->raise();
+        w->requestActivate();
+    }
+};
+
+int main(int argc, char **argv) {
+    qputenv("QSG_RENDER_LOOP","basic");
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    QGuiApplication app(argc,argv);
+    if (argc != 3) return 2;
+    auto bus = QDBusConnection::sessionBus();
+    auto args = app.arguments();
+    if (!bus.registerService(service)) {
+        QDBusInterface cards(service, "/", service);
+        return cards.call("Open",args[1],args[2]).type() == QDBusMessage::ErrorMessage;
+    }
+    if (bus.interface()->isServiceRegistered("id.waydro.Session")) {
+        qWarning() << "Close Waydroid Runner before starting cards";
+        return 1;
+    }
+    QDir runtime(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation));
+    for (int i=1;i<1000;i++) {
+        auto name = QByteArray("../../display/wayland-") + QByteArray::number(i);
+        if (runtime.exists(name)) continue;
+        Cards cards(name);
+        bus.registerObject("/", &cards, QDBusConnection::ExportAllSlots);
+        cards.Open(args[1],args[2]);
+        return app.exec();
+    }
+    return 1;
+}
+#include "main.moc"

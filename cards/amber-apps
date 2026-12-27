@@ -1,0 +1,141 @@
+#!/usr/bin/python3
+"""Sailfish launcher integration for Waydroid on Amber."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+
+home = Path.home()
+apps = home / ".local/share/applications"
+icons = home / ".local/share/waydroid/data/icons"
+binary = home / ".local/bin/amber-cards"
+helper = home / ".local/bin/amber-apps"
+valid = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+")
+marker = "X-Amber-Waydroid=true"
+
+
+def desktop(pkg):
+    return apps / f"amber-android-{pkg}.desktop"
+
+
+def sync(remove=False):
+    apps.mkdir(parents=True, exist_ok=True)
+    old = {f for f in apps.glob("amber-android-*.desktop")
+           if not f.is_symlink() and marker in f.read_text().splitlines()}
+    if not remove:
+        import dbus
+        if not dbus.SessionBus().name_has_owner("id.waydro.Session"):
+            return
+        sys.path.insert(0, "/usr/lib/waydroid")
+        import tools
+        from tools.interfaces import IPlatform
+        platform = IPlatform.get_service(SimpleNamespace(config="/var/lib/waydroid/waydroid.cfg"))
+        if not platform or platform.getprop("sys.boot_completed", "") != "1":
+            return
+        entries = platform.getAppsInfo()
+        if not entries:
+            return
+        for app in entries:
+            pkg = app["packageName"]
+            if not valid.fullmatch(pkg) or "android.intent.category.LAUNCHER" not in app["categories"]:
+                continue
+            path = desktop(pkg)
+            if path.is_symlink() or (path.exists() and path not in old):
+                continue
+            old.discard(path)
+            # Never include Android-supplied labels in the command line.
+            name = " ".join(app["name"].split()).replace("\\", "").replace("\0", "") or pkg
+            icon = icons / (pkg + ".png")
+            text = f"""[Desktop Entry]
+Type=Application
+{marker}
+X-Nemo-Application-Type=no-invoker
+Name={name} · Android
+Icon={icon if icon.is_file() else 'waydroid-runner'}
+Exec={helper} open {pkg}
+
+[X-Sailjail]
+Sandboxing=Disabled
+"""
+            if not path.exists() or path.read_text() != text:
+                with tempfile.NamedTemporaryFile(mode="w", dir=apps, delete=False) as tmp:
+                    tmp.write(text)
+                os.replace(tmp.name, path)
+    for path in old:
+        path.unlink()
+
+
+def watch():
+    from gi.repository import Gio, GLib
+    from dbus.mainloop.glib import DBusGMainLoop
+    import dbus
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    monitor = None
+    pending = None
+
+    def refresh():
+        nonlocal pending
+        pending = None
+        try:
+            subprocess.run([helper, "sync"], timeout=45, check=True)
+        except subprocess.SubprocessError as error:
+            print(error, file=sys.stderr)
+        return False
+
+    def schedule(*args):
+        nonlocal pending
+        if pending:
+            GLib.source_remove(pending)
+        pending = GLib.timeout_add(1200, refresh)
+
+    def session(owner):
+        nonlocal monitor, pending
+        if monitor:
+            monitor.cancel()
+            monitor = None
+        if pending:
+            GLib.source_remove(pending)
+            pending = None
+        if owner:
+            monitor = Gio.File.new_for_path(str(icons)).monitor_directory(
+                Gio.FileMonitorFlags.NONE, None)
+            monitor.connect("changed", schedule)
+            schedule()
+
+    watcher = bus.watch_name_owner("id.waydro.Session", session)
+    GLib.MainLoop().run()
+    watcher.cancel()
+
+
+def launch(pkg):
+    import dbus
+    bus = dbus.SessionBus()
+    label = next(line[5:] for line in desktop(pkg).read_text().splitlines()
+                 if line.startswith("Name=")).removesuffix(" · Android")
+    if bus.name_has_owner("org.amber.Cards"):
+        cards = bus.get_object("org.amber.Cards", "/")
+        cards.Open(pkg, label, dbus_interface="org.amber.Cards")
+    elif bus.name_has_owner("id.waydro.Session"):
+        notices = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+        notices.Notify("Amber", 0, "waydroid-runner", "Waydroid",
+                       "Сначала закрой Waydroid Runner", [], {}, 5000,
+                       dbus_interface="org.freedesktop.Notifications")
+    else:
+        subprocess.run(["systemd-run", "--user", str(binary), pkg, label], check=True)
+
+
+if __name__ == "__main__":
+    if os.getuid() == 0:
+        sys.exit("Run as the Sailfish user")
+    if sys.argv[1:] in (["sync"], ["remove"]):
+        sync(sys.argv[1] == "remove")
+    elif sys.argv[1:] == ["watch"]:
+        watch()
+    elif len(sys.argv) == 3 and sys.argv[1] == "open" and valid.fullmatch(sys.argv[2]):
+        launch(sys.argv[2])
+    else:
+        sys.exit("amber-apps sync | remove | open PACKAGE")

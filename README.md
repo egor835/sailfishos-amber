@@ -56,4 +56,6 @@ zypper in angelfish qt6-qtwayland kf6-qqc2-breeze-style qt6-sfos-maliit-platform
 
 Amber07 включает `NETFILTER_XT_TARGET_CHECKSUM` и `DEVPTS_MULTIPLE_INSTANCES` в ядро. Поэтому больше не нужны отдельный `xt_CHECKSUM.ko` и ручное монтирование devpts в Android. Для автоповорота sensorfwd ждёт обе службы Qualcomm до 25 секунд.
 
+**Android в меню Sailfish:** [Amber Cards и настройка Waydroid](WAYDROID.md#cards). Экспериментальное дополнение даёт приложениям собственные иконки и карточки. В инструкции также есть исправления конфликта DNS, двух одинаковых ярлыков Waydroid и перезапуска Android при удалении APK. Перепрошивка не нужна.
+
 Это независимая адаптация сообщества. Исходные лицензии Linux, Android, Hybris и остальных проектов сохраняются. Sailfish OS и компоненты производителей принадлежат их правообладателям.
