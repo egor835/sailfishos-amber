@@ -14,6 +14,14 @@ icons = home / ".local/share/waydroid/data/icons"
 helper = home / ".local/bin/amber-apps"
 valid = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+")
 marker = "X-Amber-Waydroid=true"
+# Built-in launchers in the supported VANILLA 20260927 image. IPlatform
+# doesn't expose ApplicationInfo.flags and removeApp changes installer info.
+builtin = {
+    "com.android.calculator2", "com.android.contacts", "com.android.deskclock",
+    "com.android.documentsui", "com.android.gallery3d", "com.android.settings",
+    "org.lineageos.aperture", "org.lineageos.eleven", "org.lineageos.etar",
+    "org.lineageos.jelly", "org.lineageos.recorder",
+}
 
 
 def desktop(pkg):
@@ -77,6 +85,36 @@ Sandboxing=Disabled
         path.unlink()
 
 
+def package_for_launcher(filename):
+    path = Path(filename)
+    if path.parent != apps or not path.name.startswith("amber-android-"):
+        return
+    pkg = path.stem[len("amber-android-"):]
+    if not valid.fullmatch(pkg) or path != desktop(pkg) or path.is_symlink():
+        return
+    try:
+        lines = path.read_text().splitlines()
+    except (OSError, UnicodeError):
+        return
+    if marker in lines and f"X-Maemo-Fixed-Args={pkg}" in lines:
+        return pkg
+
+
+def uninstall(filename):
+    import time
+    pkg = package_for_launcher(filename)
+    platform = platform_service() if pkg and pkg not in builtin else None
+    if not platform or platform.removeApp(pkg) != 0:
+        sys.exit("Waydroid не смог удалить приложение")
+    # PackageInstaller.uninstall returns before Android commits the change.
+    for _ in range(20):
+        time.sleep(0.5)
+        entries = platform.getAppsInfo()
+        if entries and all(app["packageName"] != pkg for app in entries):
+            return
+    sys.exit("Android не подтвердил удаление приложения")
+
+
 def watch():
     from gi.repository import Gio, GLib
     from dbus.mainloop.glib import DBusGMainLoop
@@ -85,6 +123,52 @@ def watch():
     bus = dbus.SessionBus()
     monitor = None
     pending = None
+
+    def remove_launcher(filename):
+        pkg = package_for_launcher(filename)
+        if not pkg:
+            return False
+        try:
+            subprocess.run([helper, "uninstall", filename], timeout=60, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(error, file=sys.stderr)
+            text = ("Встроенное приложение Android" if pkg in builtin
+                    else f"Не удалось удалить {pkg}. Проверь Waydroid.")
+            notifications = bus.get_object("org.freedesktop.Notifications",
+                                           "/org/freedesktop/Notifications", introspect=False)
+            hints = dbus.Dictionary({"x-nemo-preview-body": text}, signature="sv")
+            notifications.Notify("Waydroid", dbus.UInt32(0), "waydroid", "Waydroid", text,
+                                 dbus.Array([], signature="s"), hints,
+                                 -1, dbus_interface="org.freedesktop.Notifications")
+        else:
+            cards = bus.get_object("org.amber.Cards", "/", introspect=False)
+            cards.Close(pkg, dbus_interface="org.amber.Cards")
+        finally:
+            schedule()
+        return False
+
+    # Lipstick sends this only after the native undo countdown. Observe just
+    # this method, without replacing the system handler or modifying its QML.
+    launcher = "org.nemomobile.lipstick"
+    handler = "org.sailfishos.installationhandler"
+    method = "removePackageByDesktopFile"
+    obj = "/org/sailfishos/installationhandler"
+
+    def request(connection, message):
+        if (message.get_type() == dbus.lowlevel.MESSAGE_TYPE_METHOD_CALL
+                and message.get_interface() == handler and message.get_member() == method
+                and message.get_path() == obj and message.get_signature() == "s"
+                and message.get_sender() == bus.get_name_owner(launcher)
+                and (message.get_destination() == handler
+                     or message.get_destination() == bus.get_name_owner(handler))):
+            GLib.idle_add(remove_launcher, str(message.get_args_list()[0]))
+
+    try:
+        bus.add_match_string(f"type='method_call',sender='{launcher}',interface='{handler}',"
+                             f"path='{obj}',member='{method}',eavesdrop='true'")
+        bus.add_message_filter(request)
+    except dbus.DBusException as error:
+        print("Launcher uninstall unavailable:", error, file=sys.stderr)
 
     def refresh():
         nonlocal pending
@@ -155,5 +239,7 @@ if __name__ == "__main__":
         watch()
     elif len(sys.argv) == 3 and sys.argv[1] == "install":
         install(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "uninstall":
+        uninstall(sys.argv[2])
     else:
-        sys.exit("amber-apps sync | remove | watch | install FILE")
+        sys.exit("amber-apps sync | remove | watch | install FILE | uninstall DESKTOP")

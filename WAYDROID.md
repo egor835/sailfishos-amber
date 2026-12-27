@@ -4,14 +4,14 @@
 
 ## Файлы
 
-Скачай [Amber Cards 4 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-4-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-4-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
+Скачай [Amber Cards 5 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-5-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-5-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
 
 ```sh
 cd ~/Downloads
-sha256sum -c amber-cards-4-aarch64.tar.gz.sha256 && tar xzf amber-cards-4-aarch64.tar.gz
+sha256sum -c amber-cards-5-aarch64.tar.gz.sha256 && tar xzf amber-cards-5-aarch64.tar.gz
 ```
 
-В `amber-cards/` лежат оба скрипта настройки и установщик карточек. Сохрани каталог для удаления.
+В `amber-cards/` лежат скрипты настройки и установщик карточек. Сохрани каталог для удаления.
 
 ## Установка Waydroid
 
@@ -90,6 +90,8 @@ cd ~/Downloads/amber-cards
 sh install.sh
 ```
 
+Для удаления APK через крестик в меню с версии 5 до запуска сессии выполни также [настройку удаления](#uninstall).
+
 1. **Настройки → Waydroid → Start daemon**. Через несколько десятков секунд появятся ярлыки `· Android`. Автозапуск при включении телефона настраивается отдельно.
 2. Открывай приложения из меню и переключайся через сетку Sailfish. Сворачивание сохраняет задачу. Начиная с версии 3 закрытие карточки через `xdg_toplevel.close` убирает соответствующую задачу Android. Сама сессия продолжает работать. Android может кэшировать процесс, а приложение — восстанавливать собственные сохранённые данные.
 3. **Stop daemon** завершает сессию и убирает ярлыки. Эквивалент в терминале: `systemctl --user stop waydroid-session` (для запуска замени `stop` на `start`).
@@ -110,6 +112,21 @@ wayland-scanner server-header "$xml" xdg-server.h
 wayland-scanner private-code "$xml" xdg-protocol.c
 mb2 -t yandex52-amber-aarch64 build-shell bash -ec 'qmake cards.pro; make'
 ```
+
+<a id="uninstall"></a>
+## Удаление APK крестиком в меню Sailfish
+
+Для Amber Cards 5 на `20-20260927-VANILLA-waydroid_arm64` останови Waydroid через **Stop daemon**. Выполни от root (`devel-su`), в том числе при обновлении с версии 4:
+
+```sh
+cd /home/defaultuser/Downloads/amber-cards
+python3 -I amber-netstats.py
+python3 -I amber-uninstall.py install
+```
+
+Оба скрипта проверяют исходные JAR по SHA-256 и создают отдельные файлы в overlay. Если версия не поддерживается, остановись. `amber-uninstall.py` добавляет `FLAG_IMMUTABLE` при создании `PendingIntent` в `WayDroidService.removeApp`. Для отката при остановленной сессии выполни `python3 -I amber-uninstall.py remove`.
+
+После **Start daemon** удерживай ярлык установленного APK, нажми крестик и дождись конца отсчёта. «Отменить» доступно до отправки команды. `amber-apps` отслеживает в пользовательской шине D-Bus вызов `removePackageByDesktopFile` от Lipstick, проверяет путь и метки ярлыка Amber и вызывает удаление пакета в Android **вместе с его данными**. Встроенные приложения проверенного образа исключены. Остановка сессии просто скрывает ярлыки.
 
 ## Перезапуск Android при удалении APK
 
