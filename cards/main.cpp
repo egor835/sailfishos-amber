@@ -3,6 +3,8 @@
 #include <QtDBus>
 #include <QtCompositor>
 Q_DECLARE_OPAQUE_POINTER(QQuickCloseEvent*)
+void enableAndroidShell(wl_display *);
+void closeAndroidTask(QWaylandSurface *);
 
 static const QString service = "org.amber.Cards";
 static const QString wd = "/usr/bin/waydroid";
@@ -97,15 +99,14 @@ class Cards : public QObject, public QWaylandQuickCompositor {
         });
         connect(s, &QWaylandSurface::mapped, this, [this,s] {
             if (s->views().isEmpty() || s->size().width() < 2) return;
-            QString pkg = running.isEmpty() ? selected : running;
-            for (auto it = windows.cbegin(); it != windows.cend(); ++it)
-                if (it.value()->title() == s->title()) pkg = it.key();
+            QString pkg = s->property("androidPackage").toString();
+            if (!windows.contains(pkg)) pkg = running.isEmpty() ? selected : running;
             if (pkg.isEmpty()) return;
             auto display = static_cast<QWaylandSurfaceItem*>(s->views().first());
             if (views.value(pkg) && views.value(pkg) != display)
                 views.value(pkg)->setParentItem(nullptr);
             views[pkg] = display;
-            qInfo() << "Android surface" << s->size() << s->title() << pkg;
+            qInfo() << "Android surface" << s->size() << s->property("androidPackage") << pkg;
             if (running == pkg) running.clear();
             attach(pkg);
             if (selected != pkg && !selected.isEmpty()) select(selected);
@@ -124,7 +125,7 @@ public:
         output.resize(QGuiApplication::primaryScreen()->size());
         createOutput(&output,"Amber","Android");
         setOutputGeometry(QRect(QPoint(),output.size()));
-        addDefaultShell();
+        enableAndroidShell(waylandDisplay());
         auto env = QProcessEnvironment::systemEnvironment();
         env.insert("WAYLAND_DISPLAY",socket);
         session.setProcessEnvironment(env);
@@ -177,6 +178,9 @@ public slots:
             return;
         }
     }
+    void Close(const QString &pkg) {
+        if (auto w = windows.value(pkg)) w->close();
+    }
 private:
     void Open(const QString &pkg, const QString &label) {
         auto &w = windows[pkg];
@@ -198,7 +202,10 @@ private:
                 else if (views.value(pkg)) views.value(pkg)->setVisible(false);
             });
             connect(w,&QQuickWindow::closing,this,[this,pkg,w] {
-                if (views.value(pkg)) views.value(pkg)->setParentItem(nullptr);
+                if (auto view = views.take(pkg)) {
+                    view->setParentItem(nullptr);
+                    closeAndroidTask(view->surface());
+                }
                 windows.remove(pkg);
                 if (selected == pkg) selected.clear();
                 if (running == pkg) running.clear();

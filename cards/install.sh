@@ -32,7 +32,7 @@ if [ -x "$bin/amber-apps" ]; then "$bin/amber-apps" remove; fi
 if [ "${1:-}" = remove ]; then
     rm -f "$handler" "$drop" "$share/amber-cards/Install.qml"
     update-desktop-database "$apps"
-    rm -f "$bin/amber-cards" "$bin/amber-apps" "$units/amber-apps.service"
+    rm -f "$bin/amber-cards" "$bin/amber-apk" "$bin/amber-apps" "$units/amber-apps.service"
     systemctl --user daemon-reload
     exit
 fi
@@ -41,6 +41,10 @@ for f in amber-cards amber-apps; do
     chmod 755 "$bin/$f.new"
     mv "$bin/$f.new" "$bin/$f"
 done
+# Lipstick identifies running applications by executable. A symlink or
+# another invocation of amber-cards would activate an Android card instead.
+cp "$bin/amber-cards" "$bin/amber-apk.new"
+mv "$bin/amber-apk.new" "$bin/amber-apk"
 cp amber-apps.service "$units/"
 mkdir -p "$(dirname "$drop")" "$share/amber-cards"
 cp amber-cards.conf "$drop"
@@ -52,8 +56,9 @@ Name=Install in Waydroid
 NoDisplay=true
 X-Amber-Installer=true
 X-Nemo-Application-Type=no-invoker
+X-Nemo-Single-Instance=no
 MimeType=application/vnd.android.package-archive;
-Exec=$bin/amber-cards --install %u
+Exec=$bin/amber-apk --install %u
 Icon=waydroid
 
 [X-Sailjail]

@@ -4,11 +4,11 @@
 
 ## Файлы
 
-Скачай [Amber Cards 2 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-2-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-2-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
+Скачай [Amber Cards 3 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-3-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-3-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
 
 ```sh
 cd ~/Downloads
-sha256sum -c amber-cards-2-aarch64.tar.gz.sha256 && tar xzf amber-cards-2-aarch64.tar.gz
+sha256sum -c amber-cards-3-aarch64.tar.gz.sha256 && tar xzf amber-cards-3-aarch64.tar.gz
 ```
 
 В `amber-cards/` лежат оба скрипта настройки и установщик карточек. Сохрани каталог для удаления.
@@ -41,15 +41,17 @@ systemctl enable --now waydroid-container
 
 ## Запуск и два одинаковых ярлыка
 
-С Amber Cards 2 управление идёт через настройки. Прямой `waydroid show-full-ui` занимает сессию и на Amber не принимает касания. При закрытой сессии от root скрой прямой ярлык и удали Runner, если он установлен:
+С Amber Cards 2 и новее управление идёт через настройки. Прямой `waydroid show-full-ui` занимает сессию и на Amber не принимает касания. При закрытой сессии от root скрой прямой ярлык и старый обработчик APK, удали Runner, если он установлен:
 
 ```sh
 cd /usr/share/applications
 test ! -f waydroid.desktop || mv -n waydroid.desktop waydroid.desktop.amber-disabled
+test ! -f waydroid.app.install.desktop || mv -n waydroid.app.install.desktop waydroid.app.install.desktop.amber-disabled
+update-desktop-database /usr/share/applications
 rpm -q waydroid-runner && rpm -e waydroid-runner
 ```
 
-Для возврата поменяй пути `mv` местами. После обновления пакета дубль может появиться снова.
+Для возврата поменяй пути `mv` местами и обнови базу ещё раз. После обновления пакета дубль может появиться снова.
 
 Если после перезагрузки `waydroid log` показывает `192.168.240.1: Address already in use`, проверь `systemctl is-active dnsmasq systemd-resolved`. На Amber07 с DNS через `systemd-resolved` (`127.0.0.53`) отключи конфликтующую системную службу от root:
 
@@ -62,7 +64,7 @@ Waydroid запустит свой dnsmasq. После запуска прове
 <a id="cards"></a>
 ## Amber Cards: приложения в меню Sailfish
 
-Распакуй [архив](#файлы). Закрой старые карточки и Runner. Установка и обновление с первой версии **без root**:
+Распакуй [архив](#файлы). Закрой старые карточки и Runner. При переходе с версии 2 тоже [скрой старый обработчик APK](#запуск-и-два-одинаковых-ярлыка). Установка и обновление **без root**:
 
 ```sh
 waydroid session stop
@@ -71,7 +73,7 @@ sh install.sh
 ```
 
 1. **Настройки → Waydroid → Start daemon**. Через несколько десятков секунд появятся ярлыки `· Android`. Автозапуск при включении телефона настраивается отдельно.
-2. Открывай приложения из меню и переключайся через сетку Sailfish. Ярлыки обращаются к менеджеру карточек по D-Bus без временной обложки запуска. Закрытие последней карточки оставляет Android работающим.
+2. Открывай приложения из меню и переключайся через сетку Sailfish. Сворачивание сохраняет задачу. Начиная с версии 3 закрытие карточки через `xdg_toplevel.close` убирает соответствующую задачу Android. Сама сессия продолжает работать. Android может кэшировать процесс, а приложение — восстанавливать собственные сохранённые данные.
 3. **Stop daemon** завершает сессию и убирает ярлыки. Эквивалент в терминале: `systemctl --user stop waydroid-session` (для запуска замени `stop` на `start`).
 
 **Установка APK:** после появления ярлыков открой скачанный `.apk` в загрузках браузера или файловом менеджере, выбери **Install in Waydroid** и подтверди установку. Для обычных APK, не наборов split APK. Диагностика из терминала: `~/.local/bin/amber-apps install "$HOME/Downloads/имя.apk"` устанавливает файл сразу.
@@ -82,7 +84,14 @@ sh install.sh
 
 Удаление: закрой карточки и выполни `sh ~/Downloads/amber-cards/install.sh remove` от обычного пользователя. Удаляются служба, программы интеграции и созданные ими ярлыки. Android-приложения и данные сохраняются.
 
-Исходники: [cards/](cards/). Для сборки в SDK с Qt Quick, D-Bus и QtCompositor 5.6 из каталога `cards`: `mb2 -t yandex52-amber-aarch64 build-shell bash -ec 'qmake cards.pro; make'`.
+Исходники: [cards/](cards/). Для сборки нужны Qt Quick, D-Bus, QtCompositor 5.6 и заголовки Wayland (`wayland-devel` в target). В рабочей копии каталога `cards` на хосте со стабильным `xdg-shell.xml` из wayland-protocols:
+
+```sh
+xml=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+wayland-scanner server-header "$xml" xdg-server.h
+wayland-scanner private-code "$xml" xdg-protocol.c
+mb2 -t yandex52-amber-aarch64 build-shell bash -ec 'qmake cards.pro; make'
+```
 
 ## Перезапуск Android при удалении APK
 
