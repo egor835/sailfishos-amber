@@ -4,11 +4,11 @@
 
 ## Файлы
 
-Скачай [Amber Cards 3 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-3-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-3-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
+Скачай [Amber Cards 4 ARM64](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-4-aarch64.tar.gz) и [SHA-256](https://github.com/egor835/sailfishos-amber/releases/download/amber07/amber-cards-4-aarch64.tar.gz.sha256) в `Downloads`. В терминале Sailfish от обычного пользователя:
 
 ```sh
 cd ~/Downloads
-sha256sum -c amber-cards-3-aarch64.tar.gz.sha256 && tar xzf amber-cards-3-aarch64.tar.gz
+sha256sum -c amber-cards-4-aarch64.tar.gz.sha256 && tar xzf amber-cards-4-aarch64.tar.gz
 ```
 
 В `amber-cards/` лежат оба скрипта настройки и установщик карточек. Сохрани каталог для удаления.
@@ -79,6 +79,8 @@ Waydroid запустит свой dnsmasq. После запуска прове
 
 <a id="cards"></a>
 ## Amber Cards: приложения в меню Sailfish
+
+Версия 4 обновляет текстуру только отрисовываемой карточки. В версии 3 при перерисовке фоновых окон наблюдалось падение Qt Quick в `QSGOpaqueTextureMaterial::compare`. Обход [перезагрузки по Wi-Fi](#tso) ставится отдельно.
 
 Распакуй [архив](#файлы). Закрой старые карточки и Runner. При переходе с версии 2 тоже [скрой старый обработчик APK](#запуск-и-два-одинаковых-ярлыка). Установка и обновление **без root**:
 

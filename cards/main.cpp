@@ -62,11 +62,33 @@ class Cards : public QObject, public QWaylandQuickCompositor {
     QMap<QString,QQuickWindow*> windows;
     QMap<QString,QPointer<QWaylandSurfaceItem>> views;
     QQuickWindow output;
+    QPointer<QWaylandSurface> syncing;
     QProcess session, command;
     QTimer boot;
     QString selected, running;
     bool ready = false;
     int tries = 0;
+
+    // Qt 5.6 replaces (and deletes) a surface's QSGTexture on output sync.
+    // A different window's scene graph can still hold the previous texture.
+    // Route the QuickSurface sync connection to just the card being drawn.
+    void leaveOutput(QWaylandSurface *s) {
+        QWaylandSurfaceLeaveEvent leave(primaryOutput());
+        QCoreApplication::sendEvent(s,&leave);
+    }
+    void syncCard(QWaylandSurfaceItem *view) {
+        auto s = view ? view->surface() : nullptr;
+        if (syncing != s) {
+            if (syncing) leaveOutput(syncing);
+            syncing = s;
+            if (s) {
+                QWaylandSurfaceEnterEvent enter(primaryOutput());
+                QCoreApplication::sendEvent(s,&enter);
+                view->update();
+            }
+        }
+        emit output.beforeSynchronizing();
+    }
 
     void attach(const QString &pkg) {
         auto display = views.value(pkg);
@@ -94,6 +116,24 @@ class Cards : public QObject, public QWaylandQuickCompositor {
         }
     }
     void surfaceCreated(QWaylandSurface *s) override {
+        // Qt has already connected this surface to the shared hidden output.
+        leaveOutput(s);
+        connect(s,&QWaylandSurface::surfaceDestroyed,this,[this,s] {
+            if (syncing == s) {
+                leaveOutput(s);
+                syncing.clear();
+            }
+            auto input = defaultInputDevice();
+            if (input->keyboardFocus() == s) input->setKeyboardFocus(nullptr);
+            for (auto v : s->views()) {
+                auto item = static_cast<QWaylandSurfaceItem *>(v);
+                if (input->mouseFocus() == v) input->setMouseFocus(nullptr,QPointF());
+                item->setParentItem(nullptr);
+                item->deleteLater();
+            }
+            for (auto &view : views)
+                if (view && view->surface() == s) view.clear();
+        });
         connect(s,&QWaylandSurface::redraw,this,[this] {
             if (auto w = windows.value(selected)) w->update();
         });
@@ -191,8 +231,8 @@ private:
             new Cover(w,pkg);
             // Qt 5.6 imports Android buffers on the output's sync signal.
             // The real GL context belongs to the currently rendering card.
-            connect(w,&QQuickWindow::beforeSynchronizing,this,[this,w] {
-                if (windows.value(selected) == w) emit output.beforeSynchronizing();
+            connect(w,&QQuickWindow::beforeSynchronizing,this,[this,w,pkg] {
+                if (windows.value(pkg) == w && selected == pkg) syncCard(views.value(pkg));
             },Qt::DirectConnection);
             connect(w,&QQuickWindow::afterRendering,this,[this] {
                 sendFrameCallbacks(surfaces());
